@@ -1,4 +1,4 @@
-import type { BottleInstance, WineColor, WineMaster } from '@/types/schema';
+import type { BottleInstance, TastingRecord, WineColor, WineMaster } from '@/types/schema';
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -242,3 +242,110 @@ export const DRINKING_WINDOW_BADGE_META: Record<
     className: 'bg-elevated text-secondary border-subtle',
   },
 };
+
+/**
+ * 평점 필터 키 (와인 목록 · 소비/선물 이력 공용)
+ * - 5.0 ~ 2.5 이상 0.5 단위 누적 구간 + 2.5 미만 + 평점 기록됨 + 별점 없음
+ */
+export type RatingFilterKey =
+  | 'ALL'
+  | '5.0'
+  | '4.5'
+  | '4.0'
+  | '3.5'
+  | '3.0'
+  | '2.5'
+  | 'UNDER_2.5'
+  | 'RATED'
+  | 'UNRATED';
+
+export const RATING_FILTER_OPTIONS: ReadonlyArray<{ value: RatingFilterKey; label: string }> = [
+  { value: 'ALL', label: '평점: 전체' },
+  { value: '5.0', label: '★ 5.0' },
+  { value: '4.5', label: '★ 4.5 이상' },
+  { value: '4.0', label: '★ 4.0 이상' },
+  { value: '3.5', label: '★ 3.5 이상' },
+  { value: '3.0', label: '★ 3.0 이상' },
+  { value: '2.5', label: '★ 2.5 이상' },
+  { value: 'UNDER_2.5', label: '★ 2.5 미만' },
+  { value: 'RATED', label: '평점 기록됨' },
+  { value: 'UNRATED', label: '별점 없음' },
+];
+
+export const RATING_FILTER_LABELS: Record<Exclude<RatingFilterKey, 'ALL'>, string> = {
+  '5.0': '★ 5.0',
+  '4.5': '★ 4.5 이상',
+  '4.0': '★ 4.0 이상',
+  '3.5': '★ 3.5 이상',
+  '3.0': '★ 3.0 이상',
+  '2.5': '★ 2.5 이상',
+  'UNDER_2.5': '★ 2.5 미만',
+  RATED: '평점 기록됨',
+  UNRATED: '별점 없음',
+};
+
+export function matchesRatingFilter(
+  rating: number | null | undefined,
+  filter: RatingFilterKey,
+): boolean {
+  if (filter === 'ALL') return true;
+  const hasRating = typeof rating === 'number' && Number.isFinite(rating);
+  if (filter === 'UNRATED') return !hasRating;
+  if (!hasRating) return false;
+  switch (filter) {
+    case 'RATED':
+      return true;
+    case '5.0':
+      return rating >= 5.0;
+    case '4.5':
+      return rating >= 4.5;
+    case '4.0':
+      return rating >= 4.0;
+    case '3.5':
+      return rating >= 3.5;
+    case '3.0':
+      return rating >= 3.0;
+    case '2.5':
+      return rating >= 2.5;
+    case 'UNDER_2.5':
+      return rating < 2.5;
+    default:
+      return true;
+  }
+}
+
+export interface WineRatingSummary {
+  avgRating: number;
+  ratedCount: number;
+}
+
+/**
+ * 와인 마스터(wineId)별 과거 소비/선물 시음 별점 평균(소수 첫째 자리 반올림) 및 평가 건수 집계
+ * (WineDetailSheet의 평균 별점 산식과 100% 동일)
+ */
+export function calculateWineRatingsMap(
+  bottles: readonly Pick<BottleInstance, 'id' | 'wineId' | 'status'>[],
+  tastings: readonly Pick<TastingRecord, 'bottleId' | 'rating'>[],
+): Map<string, WineRatingSummary> {
+  const bottleMap = new Map(bottles.map((b) => [b.id, b]));
+  const accum = new Map<string, { sum: number; count: number }>();
+
+  for (const t of tastings) {
+    if (typeof t.rating !== 'number' || !Number.isFinite(t.rating)) continue;
+    const bottle = bottleMap.get(t.bottleId);
+    if (!bottle || bottle.status === 'IN_STOCK') continue;
+    const entry = accum.get(bottle.wineId) ?? { sum: 0, count: 0 };
+    entry.sum += t.rating;
+    entry.count += 1;
+    accum.set(bottle.wineId, entry);
+  }
+
+  const result = new Map<string, WineRatingSummary>();
+  for (const [wineId, { sum, count }] of accum) {
+    result.set(wineId, {
+      avgRating: Math.round((sum / count) * 10) / 10,
+      ratedCount: count,
+    });
+  }
+  return result;
+}

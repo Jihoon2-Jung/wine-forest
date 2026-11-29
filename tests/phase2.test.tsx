@@ -4,8 +4,10 @@ import type { BottleInstance, TastingRecord, WineMaster } from '@/types/schema';
 import { parseWineDatabase } from '@/types/validation';
 import { calculateDrinkingWindowSummary } from '@/services/analytics/statsCalculator';
 import {
+  calculateWineRatingsMap,
   formatDrinkingWindowRange,
   getDrinkingWindowStatus,
+  matchesRatingFilter,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { computeScaledDimensions, dataUrlToBlob } from '@/services/media/imageProcessor';
@@ -35,6 +37,8 @@ vi.mock('@/services/storage/localCache', () => ({
 }));
 
 import { useWineStore } from '@/store/useWineStore';
+import { HistoryPage } from '@/pages/HistoryPage';
+import { InventoryPage } from '@/pages/InventoryPage';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
 import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
@@ -1045,5 +1049,339 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
       pickSpy.mockRestore();
       deleteSpy.mockRestore();
     }
+  });
+
+  it('filters HistoryPage by missing/present tastingNote and missing rating across CONSUMED and GIFTED records', () => {
+    const demoDb = createDemoDatabase();
+    const wConsumedWithNote = { ...demoDb.wines[0], id: 'w-hist-1', name: '후기있는 소비와인' };
+    const wConsumedNoNote = { ...demoDb.wines[0], id: 'w-hist-2', name: '후기없는 소비와인' };
+    const wGiftedNoNote = { ...demoDb.wines[0], id: 'w-hist-3', name: '후기없는 선물와인' };
+    demoDb.wines = [wConsumedWithNote, wConsumedNoNote, wGiftedNoNote];
+    demoDb.bottles = [
+      {
+        id: 'b-hist-1',
+        wineId: 'w-hist-1',
+        status: 'CONSUMED',
+        locationId: demoDb.locations[0].id,
+        purchaseDate: '2026-01-01',
+        purchaseSource: '테스트',
+        purchasePrice: 100000,
+        includeInTrackingSince: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-02-01T00:00:00Z',
+      },
+      {
+        id: 'b-hist-2',
+        wineId: 'w-hist-2',
+        status: 'CONSUMED',
+        locationId: demoDb.locations[0].id,
+        purchaseDate: '2026-01-01',
+        purchaseSource: '테스트',
+        purchasePrice: 100000,
+        includeInTrackingSince: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-02-02T00:00:00Z',
+      },
+      {
+        id: 'b-hist-3',
+        wineId: 'w-hist-3',
+        status: 'GIFTED',
+        locationId: demoDb.locations[0].id,
+        purchaseDate: '2026-01-01',
+        purchaseSource: '테스트',
+        purchasePrice: 100000,
+        includeInTrackingSince: true,
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-02-03T00:00:00Z',
+      },
+    ];
+    demoDb.tastings = [
+      {
+        id: 't-hist-1',
+        bottleId: 'b-hist-1',
+        type: 'CONSUMED',
+        eventDate: '2026-02-01',
+        rating: 4.5,
+        tastingNote: '밸런스가 아주 좋다.',
+        createdAt: '2026-02-01T00:00:00Z',
+      },
+      {
+        id: 't-hist-2',
+        bottleId: 'b-hist-2',
+        type: 'CONSUMED',
+        eventDate: '2026-02-02',
+        rating: null,
+        tastingNote: '',
+        createdAt: '2026-02-02T00:00:00Z',
+      },
+      {
+        id: 't-hist-3',
+        bottleId: 'b-hist-3',
+        type: 'GIFTED',
+        eventDate: '2026-02-03',
+        rating: null,
+        createdAt: '2026-02-03T00:00:00Z',
+      },
+    ];
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(<HistoryPage />);
+    expect(screen.getByText('총 3병 기록됨')).toBeInTheDocument();
+
+    const noteFilter = screen.getByLabelText('후기 필터');
+    const ratingFilter = screen.getByLabelText('평점 필터');
+
+    // 후기 없음 -> 소비 1 + 선물 1 = 2건
+    fireEvent.change(noteFilter, { target: { value: 'NO_NOTE' } });
+    expect(screen.getByText('총 2병 기록됨')).toBeInTheDocument();
+    expect(screen.queryByText('후기있는 소비와인')).not.toBeInTheDocument();
+    expect(screen.getByText('후기없는 소비와인')).toBeInTheDocument();
+    expect(screen.getByText('후기없는 선물와인')).toBeInTheDocument();
+
+    // 소비완료 탭 + 후기 없음 -> 1건
+    fireEvent.click(screen.getByRole('button', { name: '🍷 소비완료' }));
+    expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('후기없는 소비와인')).toBeInTheDocument();
+    expect(screen.queryByText('후기없는 선물와인')).not.toBeInTheDocument();
+
+    // 선물·양도 탭 + 후기 없음 -> 1건
+    fireEvent.click(screen.getByRole('button', { name: '🎁 선물·양도' }));
+    expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('후기없는 선물와인')).toBeInTheDocument();
+
+    // 전체 + 후기 있음 -> 1건
+    fireEvent.click(screen.getByRole('button', { name: '전체' }));
+    fireEvent.change(noteFilter, { target: { value: 'HAS_NOTE' } });
+    expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('후기있는 소비와인')).toBeInTheDocument();
+
+    // 후기 전체 + 평점 없음 -> 2건
+    fireEvent.change(noteFilter, { target: { value: 'ALL' } });
+    fireEvent.change(ratingFilter, { target: { value: 'UNRATED' } });
+    expect(screen.getByText('총 2병 기록됨')).toBeInTheDocument();
+    expect(screen.queryByText('후기있는 소비와인')).not.toBeInTheDocument();
+  });
+
+  it('evaluates granular rating filters (5.0 ~ 2.5, UNDER_2.5, RATED, UNRATED) and calculates wine average ratings', () => {
+    expect(matchesRatingFilter(5.0, '5.0')).toBe(true);
+    expect(matchesRatingFilter(4.5, '5.0')).toBe(false);
+    expect(matchesRatingFilter(4.5, '4.5')).toBe(true);
+    expect(matchesRatingFilter(4.0, '4.5')).toBe(false);
+    expect(matchesRatingFilter(3.5, '3.5')).toBe(true);
+    expect(matchesRatingFilter(3.0, '3.0')).toBe(true);
+    expect(matchesRatingFilter(2.5, '2.5')).toBe(true);
+    expect(matchesRatingFilter(2.0, '2.5')).toBe(false);
+    expect(matchesRatingFilter(2.0, 'UNDER_2.5')).toBe(true);
+    expect(matchesRatingFilter(2.5, 'UNDER_2.5')).toBe(false);
+    expect(matchesRatingFilter(null, 'UNDER_2.5')).toBe(false);
+    expect(matchesRatingFilter(null, 'RATED')).toBe(false);
+    expect(matchesRatingFilter(null, 'UNRATED')).toBe(true);
+    expect(matchesRatingFilter(undefined, 'UNRATED')).toBe(true);
+    expect(matchesRatingFilter(4.0, 'UNRATED')).toBe(false);
+
+    const ratings = calculateWineRatingsMap(
+      [
+        { id: 'b1', wineId: 'w1', status: 'CONSUMED' },
+        { id: 'b2', wineId: 'w1', status: 'CONSUMED' },
+        { id: 'b3', wineId: 'w1', status: 'IN_STOCK' },
+        { id: 'b4', wineId: 'w2', status: 'CONSUMED' },
+      ],
+      [
+        { bottleId: 'b1', rating: 5.0 },
+        { bottleId: 'b2', rating: 4.0 },
+        { bottleId: 'b3', rating: 1.0 }, // IN_STOCK 병 연결 이력은 무시
+        { bottleId: 'b4', rating: null },
+      ],
+    );
+    expect(ratings.get('w1')).toEqual({ avgRating: 4.5, ratedCount: 2 });
+    expect(ratings.has('w2')).toBe(false);
+  });
+
+  it('filters InventoryPage by granular rating bands (5.0 ~ 2.5, UNDER_2.5, UNRATED) and excludes unrated wines from rating_desc sort', () => {
+    const demoDb = createDemoDatabase();
+    const now = '2026-11-29T00:00:00Z';
+    const makeWine = (id: string, name: string): WineMaster => ({
+      id,
+      name,
+      country: '프랑스',
+      region: '부르고뉴',
+      color: 'R',
+      vintage: '2020',
+      bottleSizeMl: 750,
+      labelImageFileId: null,
+      drinkingWindowStart: null,
+      drinkingWindowEnd: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const makeBottle = (
+      id: string,
+      wineId: string,
+      status: 'IN_STOCK' | 'CONSUMED',
+      purchaseDate: string,
+    ): BottleInstance => ({
+      id,
+      wineId,
+      status,
+      locationId: demoDb.locations[0].id,
+      purchaseDate,
+      purchaseSource: '테스트샵',
+      purchasePrice: 50000,
+      includeInTrackingSince: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    demoDb.wines = [
+      makeWine('w-50', '와인 5.0 만점'),
+      makeWine('w-45', '와인 4.5 우수'),
+      makeWine('w-35', '와인 3.5 보통'),
+      makeWine('w-25', '와인 2.5 경계'),
+      makeWine('w-20', '와인 2.0 미만'),
+      makeWine('w-unrated', '와인 별점없음'),
+    ];
+    demoDb.bottles = [
+      makeBottle('bs-50', 'w-50', 'IN_STOCK', '2026-01-01'),
+      makeBottle('bc-50', 'w-50', 'CONSUMED', '2026-01-01'),
+      makeBottle('bs-45', 'w-45', 'IN_STOCK', '2026-01-02'),
+      makeBottle('bc-45', 'w-45', 'CONSUMED', '2026-01-02'),
+      makeBottle('bs-35', 'w-35', 'IN_STOCK', '2026-01-03'),
+      makeBottle('bc-35', 'w-35', 'CONSUMED', '2026-01-03'),
+      makeBottle('bs-25', 'w-25', 'IN_STOCK', '2026-01-04'),
+      makeBottle('bc-25', 'w-25', 'CONSUMED', '2026-01-04'),
+      makeBottle('bs-20', 'w-20', 'IN_STOCK', '2026-01-05'),
+      makeBottle('bc-20', 'w-20', 'CONSUMED', '2026-01-05'),
+      makeBottle('bs-un', 'w-unrated', 'IN_STOCK', '2026-01-06'),
+    ];
+    demoDb.tastings = [
+      { id: 't-50', bottleId: 'bc-50', type: 'CONSUMED', eventDate: '2026-02-01', rating: 5.0, createdAt: now },
+      { id: 't-45', bottleId: 'bc-45', type: 'CONSUMED', eventDate: '2026-02-02', rating: 4.5, createdAt: now },
+      { id: 't-35', bottleId: 'bc-35', type: 'CONSUMED', eventDate: '2026-02-03', rating: 3.5, createdAt: now },
+      { id: 't-25', bottleId: 'bc-25', type: 'CONSUMED', eventDate: '2026-02-04', rating: 2.5, createdAt: now },
+      { id: 't-20', bottleId: 'bc-20', type: 'CONSUMED', eventDate: '2026-02-05', rating: 2.0, createdAt: now },
+    ];
+    useWineStore.getState().resetFilters();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(<InventoryPage />);
+    expect(screen.getByText('와인 별점없음')).toBeInTheDocument();
+    expect(screen.getByText('5.0')).toBeInTheDocument();
+
+    const ratingSelect = screen.getByLabelText('평점 필터');
+    const sortSelect = screen.getByLabelText('정렬 기준');
+
+    // ★ 5.0 -> 1종만 표시
+    fireEvent.change(ratingSelect, { target: { value: '5.0' } });
+    expect(screen.getByText('와인 5.0 만점')).toBeInTheDocument();
+    expect(screen.queryByText('와인 4.5 우수')).not.toBeInTheDocument();
+
+    // ★ 3.5 이상 -> 5.0, 4.5, 3.5 (3종)
+    fireEvent.change(ratingSelect, { target: { value: '3.5' } });
+    expect(screen.getByText('와인 5.0 만점')).toBeInTheDocument();
+    expect(screen.getByText('와인 4.5 우수')).toBeInTheDocument();
+    expect(screen.getByText('와인 3.5 보통')).toBeInTheDocument();
+    expect(screen.queryByText('와인 2.5 경계')).not.toBeInTheDocument();
+    expect(screen.queryByText('와인 별점없음')).not.toBeInTheDocument();
+
+    // ★ 2.5 미만 -> 2.0만 표시
+    fireEvent.change(ratingSelect, { target: { value: 'UNDER_2.5' } });
+    expect(screen.getByText('와인 2.0 미만')).toBeInTheDocument();
+    expect(screen.queryByText('와인 2.5 경계')).not.toBeInTheDocument();
+    expect(screen.queryByText('와인 별점없음')).not.toBeInTheDocument();
+
+    // 별점 없음 -> 미평가 와인만 표시
+    fireEvent.change(ratingSelect, { target: { value: 'UNRATED' } });
+    expect(screen.getByText('와인 별점없음')).toBeInTheDocument();
+    expect(screen.queryByText('와인 5.0 만점')).not.toBeInTheDocument();
+
+    // 별점 없음 상태에서 '평점 높은순' 선택 시 자동으로 평점 필터 해제 + 별점 없는 와인 제외 + 내림차순 정렬
+    fireEvent.change(sortSelect, { target: { value: 'rating_desc' } });
+    expect((ratingSelect as HTMLSelectElement).value).toBe('ALL');
+    expect(screen.queryByText('와인 별점없음')).not.toBeInTheDocument();
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent);
+    expect(headings).toEqual([
+      '와인 5.0 만점',
+      '와인 4.5 우수',
+      '와인 3.5 보통',
+      '와인 2.5 경계',
+      '와인 2.0 미만',
+    ]);
+
+    // '평점 높은순' 상태에서 '별점 없음' 선택 시 자동으로 기본 정렬로 전환해 미평가 와인 표시
+    fireEvent.change(ratingSelect, { target: { value: 'UNRATED' } });
+    expect((sortSelect as HTMLSelectElement).value).toBe('recent_purchase');
+    expect(screen.getByText('와인 별점없음')).toBeInTheDocument();
+  });
+
+  it('excludes unrated records when HistoryPage sorts by rating_desc and supports 5.0~2.5 rating bands', () => {
+    const demoDb = createDemoDatabase();
+    const now = '2026-11-29T00:00:00Z';
+    const makeWine = (id: string, name: string): WineMaster => ({
+      id,
+      name,
+      country: '프랑스',
+      region: '보르도',
+      color: 'R',
+      vintage: '2019',
+      bottleSizeMl: 750,
+      labelImageFileId: null,
+      drinkingWindowStart: null,
+      drinkingWindowEnd: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const makeBottle = (id: string, wineId: string): BottleInstance => ({
+      id,
+      wineId,
+      status: 'CONSUMED',
+      locationId: null,
+      purchaseDate: '2026-01-01',
+      purchaseSource: '테스트샵',
+      purchasePrice: 40000,
+      includeInTrackingSince: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    demoDb.wines = [
+      makeWine('wh-1', '이력 5.0 와인'),
+      makeWine('wh-2', '이력 3.0 와인'),
+      makeWine('wh-3', '이력 미평가 와인'),
+    ];
+    demoDb.bottles = [
+      makeBottle('bh-1', 'wh-1'),
+      makeBottle('bh-2', 'wh-2'),
+      makeBottle('bh-3', 'wh-3'),
+    ];
+    demoDb.tastings = [
+      { id: 'th-1', bottleId: 'bh-1', type: 'CONSUMED', eventDate: '2026-03-01', rating: 5.0, createdAt: now },
+      { id: 'th-2', bottleId: 'bh-2', type: 'CONSUMED', eventDate: '2026-03-02', rating: 3.0, createdAt: now },
+      { id: 'th-3', bottleId: 'bh-3', type: 'CONSUMED', eventDate: '2026-03-03', rating: null, createdAt: now },
+    ];
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(<HistoryPage />);
+    expect(screen.getByText('총 3병 기록됨')).toBeInTheDocument();
+
+    const ratingSelect = screen.getByLabelText('평점 필터');
+    const sortSelect = screen.getByLabelText('이력 정렬');
+
+    // 평점 높은순 선택 시 미평가 와인은 자동 제외 (2병만 표시)
+    fireEvent.change(sortSelect, { target: { value: 'rating_desc' } });
+    expect(screen.getByText('총 2병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('이력 5.0 와인')).toBeInTheDocument();
+    expect(screen.getByText('이력 3.0 와인')).toBeInTheDocument();
+    expect(screen.queryByText('이력 미평가 와인')).not.toBeInTheDocument();
+
+    // ★ 5.0 필터 -> 1병
+    fireEvent.change(ratingSelect, { target: { value: '5.0' } });
+    expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('이력 5.0 와인')).toBeInTheDocument();
+
+    // 평점 높은순 상태에서 별점 없음 선택 -> 최신순 전환 + 미평가 1병 표시
+    fireEvent.change(ratingSelect, { target: { value: 'UNRATED' } });
+    expect((sortSelect as HTMLSelectElement).value).toBe('date_desc');
+    expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
+    expect(screen.getByText('이력 미평가 와인')).toBeInTheDocument();
   });
 });

@@ -28,6 +28,7 @@ import {
   generateId,
   getTodayIsoDate,
   shouldIncludeInTrackingSince,
+  type RatingFilterKey,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { createDemoDatabase, createEmptyDatabase } from '@/services/storage/defaultTemplates';
@@ -63,6 +64,7 @@ export type SyncStatus = 'synced' | 'offline_cache' | 'syncing' | 'auth_required
 
 export type InventorySortKey =
   | 'recent_purchase'
+  | 'rating_desc'
   | 'vintage_asc'
   | 'vintage_desc'
   | 'price_desc'
@@ -72,6 +74,8 @@ export type InventorySortKey =
 
 export type DrinkingWindowFilter = '' | 'ready_now' | 'closing_soon' | 'past_peak' | 'too_young';
 
+export type { RatingFilterKey };
+
 export interface InventoryFilters {
   query: string;
   colors: WineColor[];
@@ -80,6 +84,7 @@ export interface InventoryFilters {
   subRegion: string; // '' = 전체
   zone: string; // '' = 전체, '__UNASSIGNED__' = 미지정
   drinkingWindow: DrinkingWindowFilter;
+  ratingFilter: RatingFilterKey;
   sortBy: InventorySortKey;
   includeOutOfStock: boolean;
 }
@@ -234,6 +239,7 @@ const DEFAULT_FILTERS: InventoryFilters = {
   subRegion: '',
   zone: '',
   drinkingWindow: '',
+  ratingFilter: 'ALL',
   sortBy: 'recent_purchase',
   includeOutOfStock: false,
 };
@@ -2338,6 +2344,12 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         // 2단계 지역 변경 시 하위 세부지역 초기화
         if (patch.region !== undefined && patch.region !== state.filters.region) {
           if (patch.subRegion === undefined) merged.subRegion = '';
+        }
+        // '별점 없음' 필터와 '평점 높은순' 정렬은 상호 배타 처리 (점수 정렬에 미평가 항목 미포함)
+        if (patch.ratingFilter === 'UNRATED' && merged.sortBy === 'rating_desc') {
+          merged.sortBy = 'recent_purchase';
+        } else if (patch.sortBy === 'rating_desc' && merged.ratingFilter === 'UNRATED') {
+          merged.ratingFilter = 'ALL';
         }
         return { filters: merged };
       });

@@ -2,7 +2,13 @@ import { LayoutGrid, List, Plus, RotateCcw, Share2, Wine } from 'lucide-react';
 import { lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
 import { WINE_COLOR_LABELS, type BottleInstance } from '@/types/schema';
 import { calculateWineGroupPrice } from '@/services/analytics/statsCalculator';
-import { compareVintage, getDrinkingWindowStatus } from '@/services/domain/wineHelpers';
+import {
+  calculateWineRatingsMap,
+  compareVintage,
+  getDrinkingWindowStatus,
+  matchesRatingFilter,
+  RATING_FILTER_LABELS,
+} from '@/services/domain/wineHelpers';
 import { useWineStore, type InventoryFilters } from '@/store/useWineStore';
 import { PriceText } from '@/components/common/PriceText';
 import { FilterBar } from '@/components/wines/FilterBar';
@@ -39,6 +45,9 @@ export function buildFilterSummaryText(filters: InventoryFilters): string | unde
   if (filters.drinkingWindow) {
     parts.push(DRINKING_WINDOW_FILTER_LABELS[filters.drinkingWindow]);
   }
+  if (filters.ratingFilter !== 'ALL') {
+    parts.push(RATING_FILTER_LABELS[filters.ratingFilter]);
+  }
   if (filters.query.trim()) {
     parts.push(`검색 "${filters.query.trim()}"`);
   }
@@ -69,6 +78,7 @@ export function InventoryPage() {
     }
 
     const locationMap = new Map(db.locations.map((l) => [l.id, l]));
+    const ratingsByWine = calculateWineRatingsMap(db.bottles, db.tastings);
     const bottlesByWine = new Map<string, BottleInstance[]>();
     for (const b of db.bottles) {
       const list = bottlesByWine.get(b.wineId) ?? [];
@@ -109,6 +119,14 @@ export function InventoryPage() {
         }
       }
 
+      const ratingInfo = ratingsByWine.get(wine.id);
+      const avgRating = ratingInfo?.avgRating ?? null;
+      const ratedCount = ratingInfo?.ratedCount ?? 0;
+
+      if (!matchesRatingFilter(avgRating, filters.ratingFilter)) continue;
+      // 평점 높은순 정렬 시 별점 없는 와인은 제외 (별점 없음은 평점 필터의 '별점 없음'으로 분리 조회)
+      if (filters.sortBy === 'rating_desc' && avgRating === null) continue;
+
       // 통합 검색 (와인명, 생산자, 국가, 지역, 세부지역, 빈티지, 구매처, 보관 위치, 메모)
       if (deferredQuery) {
         const bottleTokens = (matchingInStock.length > 0 ? matchingInStock : allBottles)
@@ -148,6 +166,8 @@ export function InventoryPage() {
         allBottles,
         locationSummary,
         latestPurchaseDate,
+        avgRating,
+        ratedCount,
       });
 
       visibleBottleCount += matchingInStock.length;
@@ -159,6 +179,16 @@ export function InventoryPage() {
     // 정렬
     result.sort((a, b) => {
       switch (filters.sortBy) {
+        case 'rating_desc': {
+          const ra = a.avgRating ?? -1;
+          const rb = b.avgRating ?? -1;
+          if (ra !== rb) return rb - ra;
+          return (
+            (b.ratedCount ?? 0) - (a.ratedCount ?? 0) ||
+            b.latestPurchaseDate.localeCompare(a.latestPurchaseDate) ||
+            a.wine.name.localeCompare(b.wine.name, 'ko')
+          );
+        }
         case 'vintage_asc':
           return (
             compareVintage(a.wine.vintage, b.wine.vintage, 'asc') ||

@@ -1,6 +1,11 @@
 import { ChevronDown, History, Search } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { BottleInstance, TastingRecord, WineMaster } from '@/types/schema';
+import {
+  matchesRatingFilter,
+  RATING_FILTER_OPTIONS,
+  type RatingFilterKey,
+} from '@/services/domain/wineHelpers';
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryCard } from '@/components/history/HistoryCard';
 
@@ -16,15 +21,30 @@ export function HistoryPage() {
   const db = useWineStore((s) => s.db);
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'CONSUMED' | 'GIFTED'>('ALL');
   const [yearFilter, setYearFilter] = useState<string>('ALL');
-  const [ratingFilter, setRatingFilter] = useState<'ALL' | 'RATED' | '4.0' | '4.5'>('ALL');
+  const [ratingFilter, setRatingFilter] = useState<RatingFilterKey>('ALL');
+  const [noteFilter, setNoteFilter] = useState<'ALL' | 'NO_NOTE' | 'HAS_NOTE'>('ALL');
   const [sortBy, setSortBy] = useState<'date_desc' | 'rating_desc'>('date_desc');
   const [query, setQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
 
+  const handleRatingFilterChange = (next: RatingFilterKey) => {
+    setRatingFilter(next);
+    if (next === 'UNRATED' && sortBy === 'rating_desc') {
+      setSortBy('date_desc');
+    }
+  };
+
+  const handleSortByChange = (next: 'date_desc' | 'rating_desc') => {
+    setSortBy(next);
+    if (next === 'rating_desc' && ratingFilter === 'UNRATED') {
+      setRatingFilter('ALL');
+    }
+  };
+
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
-  }, [typeFilter, yearFilter, ratingFilter, sortBy, deferredQuery]);
+  }, [typeFilter, yearFilter, ratingFilter, noteFilter, sortBy, deferredQuery]);
 
   const { years, groupedTimeline, totalCount, displayedCount, sortedLocations } = useMemo(() => {
     if (!db) {
@@ -67,11 +87,18 @@ export function HistoryPage() {
           return false;
         }
       }
-      if (ratingFilter !== 'ALL') {
-        const r = tasting.rating;
-        if (r === null || r === undefined) return false;
-        if (ratingFilter === '4.5' && r < 4.5) return false;
-        if (ratingFilter === '4.0' && r < 4.0) return false;
+      if (!matchesRatingFilter(tasting.rating, ratingFilter)) return false;
+      // 평점 높은순 정렬 시 별점 없는 기록은 제외 (별점 없음은 평점 필터의 '별점 없음'으로 분리 조회)
+      if (
+        sortBy === 'rating_desc' &&
+        (typeof tasting.rating !== 'number' || !Number.isFinite(tasting.rating))
+      ) {
+        return false;
+      }
+      if (noteFilter !== 'ALL') {
+        const hasNote = Boolean(tasting.tastingNote?.trim());
+        if (noteFilter === 'NO_NOTE' && hasNote) return false;
+        if (noteFilter === 'HAS_NOTE' && !hasNote) return false;
       }
       if (deferredQuery) {
         const hay =
@@ -158,7 +185,7 @@ export function HistoryPage() {
       displayedCount: sliced.length,
       sortedLocations: [...db.locations].sort((a, b) => a.sortOrder - b.sortOrder),
     };
-  }, [db, typeFilter, yearFilter, ratingFilter, sortBy, deferredQuery, visibleLimit]);
+  }, [db, typeFilter, yearFilter, ratingFilter, noteFilter, sortBy, deferredQuery, visibleLimit]);
 
   if (!db) return null;
 
@@ -229,23 +256,39 @@ export function HistoryPage() {
           <select
             aria-label="평점 필터"
             value={ratingFilter}
-            onChange={(e) => setRatingFilter(e.target.value as 'ALL' | 'RATED' | '4.0' | '4.5')}
+            onChange={(e) => handleRatingFilterChange(e.target.value as RatingFilterKey)}
             className={`rounded-xl border px-3 py-2 text-xs font-semibold focus:border-forest focus:outline-none ${
               ratingFilter !== 'ALL'
                 ? 'border-gold bg-gold/10 text-gold'
                 : 'border-subtle bg-elevated text-primary'
             }`}
           >
-            <option value="ALL">평점: 전체</option>
-            <option value="4.5">★ 4.5 이상</option>
-            <option value="4.0">★ 4.0 이상</option>
-            <option value="RATED">평점 기록됨</option>
+            {RATING_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="후기 필터"
+            value={noteFilter}
+            onChange={(e) => setNoteFilter(e.target.value as 'ALL' | 'NO_NOTE' | 'HAS_NOTE')}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold focus:border-forest focus:outline-none ${
+              noteFilter !== 'ALL'
+                ? 'border-gold bg-gold/10 text-gold'
+                : 'border-subtle bg-elevated text-primary'
+            }`}
+          >
+            <option value="ALL">후기: 전체</option>
+            <option value="NO_NOTE">후기 없음</option>
+            <option value="HAS_NOTE">후기 있음</option>
           </select>
 
           <select
             aria-label="이력 정렬"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'date_desc' | 'rating_desc')}
+            onChange={(e) => handleSortByChange(e.target.value as 'date_desc' | 'rating_desc')}
             className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
           >
             <option value="date_desc">최신순</option>

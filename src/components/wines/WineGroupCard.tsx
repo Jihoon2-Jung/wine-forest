@@ -10,6 +10,7 @@ import {
 } from '@/services/domain/wineHelpers';
 import { useWineStore } from '@/store/useWineStore';
 import { PriceText } from '@/components/common/PriceText';
+import { StarRatingBadge } from '@/components/common/StarRating';
 import { WineColorBadge } from '@/components/common/WineColorBadge';
 import { WineThumbnail } from '@/components/common/WineThumbnail';
 
@@ -19,6 +20,8 @@ export interface WineGroupItem {
   allBottles: BottleInstance[];
   locationSummary: string;
   latestPurchaseDate: string;
+  avgRating?: number | null;
+  ratedCount?: number;
 }
 
 interface WineGroupCardProps {
@@ -74,6 +77,11 @@ export function WineGroupCard({
                 {sizeBadge}
               </span>
             )}
+            <StarRatingBadge
+              rating={group.avgRating}
+              count={group.ratedCount && group.ratedCount > 1 ? group.ratedCount : undefined}
+              size="xs"
+            />
           </div>
           <div className="truncate text-[11px] text-secondary">
             {formatWineOrigin(wine)} · {locationSummary}
@@ -159,6 +167,11 @@ export function WineGroupCard({
                 {dwRange ? ` ${dwRange}` : ''}
               </span>
             )}
+            <StarRatingBadge
+              rating={group.avgRating}
+              count={group.ratedCount && group.ratedCount > 1 ? group.ratedCount : undefined}
+              size="xs"
+            />
           </div>
           <h3 className="mt-1 line-clamp-2 text-[14px] font-bold leading-snug text-primary transition-colors group-hover:text-forest">
             {wine.name}

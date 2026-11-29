@@ -5,7 +5,9 @@ import {
   useWineStore,
   type DrinkingWindowFilter,
   type InventorySortKey,
+  type RatingFilterKey,
 } from '@/store/useWineStore';
+import { RATING_FILTER_OPTIONS } from '@/services/domain/wineHelpers';
 import {
   getWineColorBorderCssVar,
   getWineColorCssVar,
@@ -14,6 +16,7 @@ import {
 
 const SORT_OPTIONS: Array<{ value: InventorySortKey; label: string }> = [
   { value: 'recent_purchase', label: '최근 구입순' },
+  { value: 'rating_desc', label: '평점 높은순' },
   { value: 'vintage_asc', label: '빈티지 오래된순' },
   { value: 'vintage_desc', label: '빈티지 최신순' },
   { value: 'price_desc', label: '가격 높은순' },
@@ -95,6 +98,8 @@ export function FilterBar() {
     Boolean(filters.subRegion) ||
     Boolean(filters.zone) ||
     Boolean(filters.drinkingWindow) ||
+    filters.ratingFilter !== 'ALL' ||
+    filters.sortBy === 'rating_desc' ||
     filters.includeOutOfStock;
 
   return (
@@ -303,6 +308,24 @@ export function FilterBar() {
           <Clock className="h-3.5 w-3.5" />
           <span>지금 적기</span>
         </button>
+
+        {/* 평점 필터 (5.0 ~ 2.5 이상 / 2.5 미만 / 평점 기록됨 / 별점 없음) */}
+        <select
+          aria-label="평점 필터"
+          value={filters.ratingFilter}
+          onChange={(e) => setFilters({ ratingFilter: e.target.value as RatingFilterKey })}
+          className={`rounded-xl border px-3 py-1.5 text-xs font-semibold focus:border-forest focus:outline-none ${
+            filters.ratingFilter !== 'ALL'
+              ? 'border-gold bg-gold/10 text-gold'
+              : 'border-subtle bg-surface text-primary'
+          }`}
+        >
+          {RATING_FILTER_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
 
         {/* 정렬 */}
         <div className="ml-auto flex items-center gap-1.5">

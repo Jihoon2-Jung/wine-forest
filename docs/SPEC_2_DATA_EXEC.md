@@ -191,6 +191,8 @@ export interface StorageAdapter {
    * **스키마 & 검증 보강:** `wineMasterSchema`에 `drinkingWindowStart <= drinkingWindowEnd` 교차 검증, `wineDatabaseSchema`에 실달력 날짜 검증(`2025-02-31` 차단)·4개 테이블 중복 Primary Key 차단·`tasting.bottleId` 1:1 유일성 검증 추가 (`tastingRecordSchema.rating`은 `schemaVersion: 1` 하위호환을 위해 `0..100` 유지, UI에서 5점 초과 시 `점` 표기). `commitMutation()`은 상태/IndexedDB 쓰기 전에 Zod 검증을 선행하고 `mutationRevision` 기반 lazy snapshot 직렬화로 동시 쓰기 자가 충돌을 방지합니다.
 4. **다중 와인 보틀 누끼 분할 & 하이브리드 1-B OCR 도구 (Phase 1 완료 — [SPEC_BOTTLE_CUTOUT.md](./SPEC_BOTTLE_CUTOUT.md)):**
    * `scripts/bottle_cutout_tool.py` · `scripts/mac_vision_ocr.swift` · `scripts/requirements_cutout.txt`로 기존 앱 코드(`src/`, `ios/`, `android/`) 무수정 상태에서 대용량 사진 사전 선별(`--prefilter`/`--prefilter-only`: YOLO 앞줄 주피사체 병 탐지·라플라시안 선명도·dHash 연사 중복 제거·2~8병 모임샷 우선 정렬·`prefilter_cache.json`), 배치 슬라이싱(`--batch-size`/`--batch-index`), 기등록 라벨 제외(`--skip-existing-labels`), 셀러 매칭 전용(`--auto-match-only`), 즉시 서버 재개(`--serve-only` · `--unlabeled-first`), 다병 세움 사진 좌→우 자동 분할(COCO ONNX `class_id == 39` + 크기순 최대 15병 + 알파 상단 넥 프로젝션 밸리 폴백 + 이미 투명한 RGBA 입력 시 `rembg` 스킵), 병별 인접 엣지 억제·반사 홀 메우기·불량 실루엣(`>= 1.6`) 및 0줄 OCR 자동 폐기·`350×500` 투명 RGBA WebP 정규화, 1-B 하이브리드 OCR(무료 오프라인 macOS Vision / Windows RapidOCR + 선택 Gemini 폴백), 고유 와인명 토큰 검증 포함 불어·한글 음차 `wine_db.json` 퍼지 매칭, 10장 체크포인트 저장·와인별 베스트 1장 자동 선정, `127.0.0.1` 4-탭 로컬 리뷰 서버(`/api/boxes` 즉시 자동 저장 · 0개 박스 `/api/recut` · 탭 2 `현재 화면 미결정 일괄 확정`(`/api/bulk-approve`) & 제한 없는 전체 DB 악센트/산지 검색 · 탭 3 `중복 와인 대표 고르기`(`/api/select-representative`, `/api/exclude-group`) · 탭 4 `라벨 없는 와인 역방향 매칭`[`build_cutout_pool`/`plan_unmatched_backfill_targets` 확장형 풀 · Top-6 추천 · 전체 누끼 갤러리 모달 · 드롭/`Cmd+V` 500px WebP 업로드 · 1단계 수동누끼 왕복 연결 · `*_unlabeled.json` 분리 내보내기]) 및 `approved_labels.json` (`approvedLabelsBundleSchema` v1) 내보내기를 제공합니다.
+5. **인스타그램 와인 후기·별점 오프라인 이식 도구 (완료 — [SPEC_INSTAGRAM_IMPORTER.md](./SPEC_INSTAGRAM_IMPORTER.md)):**
+   * `scripts/instagram_review_importer.py`로 Meta/Instagram Export JSON(`posts_1.json` · `archived_posts.json`)을 로드해 Latin-1 UTF-8 깨짐(Mojibake) 복구, 연극/공연 후기 자동 제외, 음용일(`YYYYMMDD`)·동반자(`/w`)·장소(`@`)·구매가격 줄 분리, 다병 분리, 한국어 감성 키워드 기반 5.0점(`0.5`단위) 추천 별점 초안, 기존 `CONSUMED` 기록 날짜·와인명 매칭, 외부 채팅 AI 단일 질문 파일(`ai_prompt_all.txt`) 생성 및 단일 `matches[]` JSON 답변 자동 반영(`/api/apply-ai-json`, 파일 선택/붙여넣기, 환각 ID 차단), `127.0.0.1:8766` 로컬 검수 UI 및 `wine_db_with_reviews.json` 비파괴 병합을 제공합니다.
 
 ---
 
@@ -210,6 +212,7 @@ wine-forest/
 ├── scripts/
 │   ├── label_review_tool.py        # Phase 2-3B 기존 와인 라벨 일괄 검색 · 사용자 컨펌 HTML 생성기
 │   ├── bottle_cutout_tool.py       # 다중 와인 보틀 누끼 분할 · 하이브리드 1-B OCR · 127.0.0.1 4-탭 리뷰 서버
+│   ├── instagram_review_importer.py # 인스타그램 와인 후기·별점 오프라인 파서 · 외부 AI 프롬프트 생성기 · 로컬 검수 서버
 │   ├── mac_vision_ocr.swift        # macOS VNRecognizeTextRequest 배치 OCR CLI 헬퍼
 │   └── requirements_cutout.txt     # 보틀 누끼 도구 전용 가상환경(rembg, onnxruntime, Pillow, numpy, scipy, pillow-heif)
 ├── src/
@@ -349,7 +352,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마, 230218 통계·3단계 산지, 충돌 감지·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·안정화 회귀, 웹/네이티브 인증 어댑터, 전수 감사 및 Android/공통 회귀, 무서버 공유 링크) 100% 통과 (**9 suites / 72 tests**) + `tests/test_bottle_cutout.py` Python 단위·통합 테스트 100% 통과 (**19 tests**)
+- [x] `npm run test` 모든 단위 테스트(스키마, 230218 통계·3단계 산지, 충돌 감지·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·안정화 회귀, 웹/네이티브 인증 어댑터, 전수 감사 및 Android/공통 회귀, 무서버 공유 링크) 100% 통과 (**9 suites / 76 tests**) + `tests/test_bottle_cutout.py` (**19 tests**) & `tests/test_instagram_review_importer.py` (**7 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
 - [x] `npm run build` TypeScript/Vite 에러 및 경고 없이 완료, PWA 서비스워커(`dist/sw.js`) 정상 생성
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)

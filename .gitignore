@@ -50,6 +50,11 @@ scripts/cutout_work/
 raw_photos/
 *.onnx
 
+# Instagram Review Importer Local Artifacts (Public Repo Guardrail)
+insta_review_work/
+ai_prompt_*.txt
+wine_db_with_reviews*.json
+
 # Mobile Native Secrets & Signing Artifacts (Public Repo Guardrail)
 ios/App/Config/Local.xcconfig
 ios/DerivedData/
