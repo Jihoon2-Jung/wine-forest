@@ -23,6 +23,7 @@ import { exportJsonWithNativeShare, syncStatusBar } from '@/services/native/nati
 import {
   buildWineLabelGroupKey,
   findMatchingWineMaster,
+  findRepresentativeGroupLabelId,
   formatBackupDateTimeStamp,
   generateId,
   getTodayIsoDate,
@@ -127,6 +128,8 @@ export interface ConsumeBottleInput {
   tastingNote?: string;
   photoFileIds?: string[];
 }
+
+export type WineLabelScope = 'group' | 'single' | 'preserve_other_labels';
 
 export interface ToastMessage {
   id: string;
@@ -313,8 +316,9 @@ interface WineStoreState {
   autoFillMissingDrinkingWindows: () => Promise<number>;
 
   // Phase 2-3A & 2-3B: Media (Label & Tasting Photos + Bulk Approved Label Bundle)
-  uploadWineLabelPhoto: (wineId: string, file: Blob) => Promise<void>;
-  removeWineLabelPhoto: (wineId: string) => Promise<void>;
+  uploadWineLabelPhoto: (wineId: string, file: Blob, scope?: WineLabelScope) => Promise<void>;
+  removeWineLabelPhoto: (wineId: string, scope?: WineLabelScope) => Promise<void>;
+  adoptGroupLabelPhoto: (wineId: string, labelImageFileId: string) => Promise<void>;
   uploadTastingPhoto: (file: Blob) => Promise<string | null>;
   deleteTastingPhotoFile: (fileId: string) => Promise<void>;
   importApprovedLabelsBundle: (
@@ -1452,12 +1456,9 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         }
       } else {
         wineId = generateId();
-        // 빈티지 무관 라벨 공유: 같은 (와인명, 색상)의 기존 라벨이 있으면 새 빈티지에도 자동 상속
+        // 빈티지 무관 라벨 공유: 같은 (와인명, 색상) 그룹에서 다수 빈티지가 사용 중인 대표 라벨을 자동 상속
         const labelGroupKey = buildWineLabelGroupKey({ name: trimmedName, color: input.color });
-        const inheritedLabelId =
-          db.wines.find(
-            (w) => w.labelImageFileId && buildWineLabelGroupKey(w) === labelGroupKey,
-          )?.labelImageFileId ?? null;
+        const inheritedLabelId = findRepresentativeGroupLabelId(db.wines, labelGroupKey);
         const newMaster: WineMaster = {
           id: wineId,
           name: trimmedName,
@@ -1934,7 +1935,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       return updatedCount;
     },
 
-    uploadWineLabelPhoto: async (wineId, file) => {
+    uploadWineLabelPhoto: async (wineId, file, scope = 'group') => {
       const state = get();
       const db = state.db;
       if (!db) return;
@@ -1961,31 +1962,46 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           void evictPhotoFromCache(fileId);
           return;
         }
-        const latestWine = latestDb.wines.find((w) => w.id === wineId) ?? wine;
+        const latestWine = latestDb.wines.find((w) => w.id === wineId);
+        if (!latestWine) {
+          void adapter.deletePhoto(fileId).catch(() => undefined);
+          void evictPhotoFromCache(fileId);
+          return;
+        }
 
-        // 빈티지 구분 없이 동일 (와인명, 색상) 전체 빈티지에 라벨 1장을 공통 적용
         const targetGroupKey = buildWineLabelGroupKey(latestWine);
+        const prevTargetLabelId = latestWine.labelImageFileId ?? null;
         const oldFileIds = new Set<string>();
-        let sharedCount = 0;
+        let updatedCount = 0;
         const now = new Date().toISOString();
         const nextWines = latestDb.wines.map((w) => {
-          if (buildWineLabelGroupKey(w) === targetGroupKey) {
+          const shouldUpdate =
+            scope === 'single'
+              ? w.id === wineId
+              : scope === 'preserve_other_labels'
+                ? buildWineLabelGroupKey(w) === targetGroupKey &&
+                  (w.id === wineId || !w.labelImageFileId || w.labelImageFileId === prevTargetLabelId)
+                : buildWineLabelGroupKey(w) === targetGroupKey;
+          if (shouldUpdate) {
             if (w.labelImageFileId && w.labelImageFileId !== fileId) {
               oldFileIds.add(w.labelImageFileId);
             }
-            sharedCount += 1;
+            updatedCount += 1;
             return { ...w, labelImageFileId: fileId, updatedAt: now };
           }
           return w;
         });
 
         const nextDb: WineDatabase = { ...latestDb, wines: nextWines };
-        const commitRes = await commitMutation(
-          nextDb,
-          sharedCount > 1
-            ? `라벨 사진을 등록해 동일 와인 ${sharedCount}개 빈티지에 공통 적용했습니다.`
-            : '와인 라벨 사진을 등록했습니다.',
-        );
+        const toastMsg =
+          scope === 'single'
+            ? `${latestWine.vintage} 빈티지의 라벨 사진을 등록했습니다.`
+            : updatedCount > 1
+              ? scope === 'preserve_other_labels'
+                ? `라벨 사진을 등록해 ${updatedCount}개 빈티지에 적용했습니다. (개별 라벨 유지)`
+                : `라벨 사진을 등록해 동일 와인 ${updatedCount}개 빈티지에 공통 적용했습니다.`
+              : '와인 라벨 사진을 등록했습니다.';
+        const commitRes = await commitMutation(nextDb, toastMsg);
         cleanupUnreferencedPhotoFiles(oldFileIds, nextDb, commitRes === 'synced');
       } catch (err) {
         if (err instanceof AuthRequiredError) {
@@ -1998,7 +2014,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       }
     },
 
-    removeWineLabelPhoto: async (wineId) => {
+    removeWineLabelPhoto: async (wineId, scope = 'group') => {
       const state = get();
       const db = state.db;
       if (!db) return;
@@ -2006,18 +2022,65 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       if (!wine?.labelImageFileId) return;
 
       const targetGroupKey = buildWineLabelGroupKey(wine);
+      const targetLabelId = wine.labelImageFileId;
       const removedFileIds = new Set<string>();
+      let removedCount = 0;
       const now = new Date().toISOString();
       const nextWines = db.wines.map((w) => {
-        if (buildWineLabelGroupKey(w) === targetGroupKey && w.labelImageFileId) {
+        if (!w.labelImageFileId) return w;
+        const shouldRemove =
+          scope === 'single'
+            ? w.id === wineId
+            : scope === 'preserve_other_labels'
+              ? buildWineLabelGroupKey(w) === targetGroupKey && w.labelImageFileId === targetLabelId
+              : buildWineLabelGroupKey(w) === targetGroupKey;
+        if (shouldRemove) {
           removedFileIds.add(w.labelImageFileId);
+          removedCount += 1;
           return { ...w, labelImageFileId: null, updatedAt: now };
         }
         return w;
       });
+      if (removedCount === 0) return;
       const nextDb: WineDatabase = { ...db, wines: nextWines };
-      const commitRes = await commitMutation(nextDb, '라벨 사진을 삭제했습니다.');
+      const toastMsg =
+        scope === 'single'
+          ? `${wine.vintage} 빈티지의 라벨 사진을 삭제했습니다.`
+          : removedCount > 1
+            ? `동일 와인 ${removedCount}개 빈티지의 라벨 사진을 삭제했습니다.`
+            : '라벨 사진을 삭제했습니다.';
+      const commitRes = await commitMutation(nextDb, toastMsg);
       cleanupUnreferencedPhotoFiles(removedFileIds, nextDb, commitRes === 'synced');
+    },
+
+    adoptGroupLabelPhoto: async (wineId, labelImageFileId) => {
+      const db = get().db;
+      if (!db || !labelImageFileId) return;
+      const wine = db.wines.find((w) => w.id === wineId);
+      if (!wine || wine.labelImageFileId === labelImageFileId) return;
+
+      const targetGroupKey = buildWineLabelGroupKey(wine);
+      const validInGroup = db.wines.some(
+        (w) =>
+          w.id !== wineId &&
+          buildWineLabelGroupKey(w) === targetGroupKey &&
+          w.labelImageFileId === labelImageFileId,
+      );
+      if (!validInGroup) return;
+
+      const prevFileId = wine.labelImageFileId ?? null;
+      const now = new Date().toISOString();
+      const nextWines = db.wines.map((w) =>
+        w.id === wineId ? { ...w, labelImageFileId, updatedAt: now } : w,
+      );
+      const nextDb: WineDatabase = { ...db, wines: nextWines };
+      const commitRes = await commitMutation(
+        nextDb,
+        `${wine.vintage} 빈티지에 기존 다른 빈티지 라벨을 적용했습니다.`,
+      );
+      if (prevFileId) {
+        cleanupUnreferencedPhotoFiles([prevFileId], nextDb, commitRes === 'synced');
+      }
     },
 
     uploadTastingPhoto: async (file) => {
@@ -2139,9 +2202,16 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           }
 
           const matchedList = [...matchedWines.values()];
-          const existingGroupLabelId = matchedList
-            .map((w) => uploadedByWineId.get(w.id) ?? propagatedByWineId.get(w.id) ?? w.labelImageFileId)
-            .find((id): id is string => Boolean(id));
+          const existingGroupLabelId = findRepresentativeGroupLabelId(
+            matchedList.map((w) => ({
+              ...w,
+              labelImageFileId:
+                uploadedByWineId.get(w.id) ??
+                propagatedByWineId.get(w.id) ??
+                w.labelImageFileId ??
+                null,
+            })),
+          );
 
           // 부분 라벨 그룹 정합성 및 번들 내 동일 그룹 중복 항목 방지:
           // overwriteExisting=false인데 그룹 내 기존(또는 이번 배치 선행) 라벨이 이미 있으면

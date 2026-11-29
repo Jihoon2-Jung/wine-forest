@@ -9,7 +9,9 @@ import {
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { computeScaledDimensions, dataUrlToBlob } from '@/services/media/imageProcessor';
+import * as imageProcessor from '@/services/media/imageProcessor';
 import { pickImageFile } from '@/services/media/photoPicker';
+import * as photoPicker from '@/services/media/photoPicker';
 import { usePhotoUrl } from '@/services/media/photoLoader';
 import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
@@ -35,6 +37,7 @@ vi.mock('@/services/storage/localCache', () => ({
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
+import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 import { StarRatingBadge } from '@/components/common/StarRating';
 import { WineThumbnail } from '@/components/common/WineThumbnail';
 
@@ -816,5 +819,231 @@ describe('Medium Code Review Fixes — Orphans, Modal Preservation, Bulk Labels 
     const img = screen.getByAltText('와인 라벨');
     expect(img.className).toContain('object-cover');
     expect(img.className).toContain('max-w-full');
+  });
+});
+
+describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
+  const sampleBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' });
+
+  it('supports single-vintage upload, preserve_other_labels replacement, majority-label inheritance, and safe photo cleanup', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-vintage-label');
+    URL.revokeObjectURL = vi.fn();
+
+    const compressSpy = vi.spyOn(imageProcessor, 'compressImageFile').mockResolvedValue({
+      blob: sampleBlob,
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: 350,
+      height: 500,
+    });
+    const deleteSpy = vi.spyOn(LocalOnlyAdapter.prototype, 'deletePhoto').mockResolvedValue(undefined);
+    let uploadSeq = 0;
+    const uploadSpy = vi
+      .spyOn(LocalOnlyAdapter.prototype, 'uploadPhoto')
+      .mockImplementation(async () => ({ fileId: `local_photo_seq_${++uploadSeq}` }));
+
+    try {
+      const demoDb = createDemoDatabase();
+      demoDb.metadata.lastBackupAt = new Date().toISOString();
+      const baseWine = demoDb.wines[0];
+      baseWine.vintage = '2018';
+      baseWine.labelImageFileId = 'local_photo_common_v1';
+
+      const w2019: WineMaster = {
+        ...baseWine,
+        id: 'wine-sibling-2019',
+        vintage: '2019',
+        labelImageFileId: 'local_photo_common_v1',
+      };
+      const w2020: WineMaster = {
+        ...baseWine,
+        id: 'wine-sibling-2020',
+        vintage: '2020',
+        labelImageFileId: 'local_photo_common_v1',
+      };
+      demoDb.wines.push(w2019, w2020);
+      useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+      // 1) 2018만 개별 라벨 교체: 2019/2020은 기존 공통 라벨 유지 + 기존 공통 라벨 파일은 삭제되지 않아야 함
+      await useWineStore.getState().uploadWineLabelPhoto(baseWine.id, sampleBlob, 'single');
+      let wines = useWineStore.getState().db!.wines;
+      expect(wines.find((w) => w.id === baseWine.id)!.labelImageFileId).toBe('local_photo_seq_1');
+      expect(wines.find((w) => w.id === w2019.id)!.labelImageFileId).toBe('local_photo_common_v1');
+      expect(wines.find((w) => w.id === w2020.id)!.labelImageFileId).toBe('local_photo_common_v1');
+      expect(deleteSpy).not.toHaveBeenCalledWith('local_photo_common_v1');
+
+      // 2) 2019에서 preserve_other_labels로 교체: 2019·2020은 새 공통 라벨로 변경, 2018 개별 라벨은 보호, 고아된 common_v1은 삭제
+      await useWineStore
+        .getState()
+        .uploadWineLabelPhoto(w2019.id, sampleBlob, 'preserve_other_labels');
+      wines = useWineStore.getState().db!.wines;
+      expect(wines.find((w) => w.id === baseWine.id)!.labelImageFileId).toBe('local_photo_seq_1');
+      expect(wines.find((w) => w.id === w2019.id)!.labelImageFileId).toBe('local_photo_seq_2');
+      expect(wines.find((w) => w.id === w2020.id)!.labelImageFileId).toBe('local_photo_seq_2');
+      expect(deleteSpy).toHaveBeenCalledWith('local_photo_common_v1');
+
+      // 3) 새 빈티지(2021) 입고 시 배열 앞쪽의 2018 개별 라벨이 아니라 다수결 공통 라벨(seq_2)을 상속
+      await useWineStore.getState().addBottles({
+        name: baseWine.name,
+        country: baseWine.country,
+        region: baseWine.region,
+        subRegion: baseWine.subRegion,
+        color: baseWine.color,
+        vintage: '2021',
+        bottleSizeMl: 750,
+        quantity: 1,
+        purchasePrice: 120000,
+        locationId: demoDb.locations[0].id,
+        purchaseDate: '2026-11-29',
+        purchaseSource: '와인샵',
+      });
+      const added2021 = useWineStore
+        .getState()
+        .db!.wines.find((w) => w.name === baseWine.name && w.vintage === '2021')!;
+      expect(added2021.labelImageFileId).toBe('local_photo_seq_2');
+    } finally {
+      compressSpy.mockRestore();
+      deleteSpy.mockRestore();
+      uploadSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('supports single-vintage and preserve_other_labels removal plus adoptGroupLabelPhoto without re-upload', async () => {
+    const deleteSpy = vi.spyOn(LocalOnlyAdapter.prototype, 'deletePhoto').mockResolvedValue(undefined);
+    try {
+      const demoDb = createDemoDatabase();
+      demoDb.metadata.lastBackupAt = new Date().toISOString();
+      const w2018 = demoDb.wines[0];
+      w2018.vintage = '2018';
+      w2018.labelImageFileId = 'label_custom_2018';
+
+      const w2019: WineMaster = {
+        ...w2018,
+        id: 'wine-rem-2019',
+        vintage: '2019',
+        labelImageFileId: 'label_shared_group',
+      };
+      const w2020: WineMaster = {
+        ...w2018,
+        id: 'wine-rem-2020',
+        vintage: '2020',
+        labelImageFileId: 'label_shared_group',
+      };
+      demoDb.wines.push(w2019, w2020);
+      useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+      // 1) 2018 개별 라벨만 삭제 -> 2019/2020 유지 + 고아 label_custom_2018 삭제
+      await useWineStore.getState().removeWineLabelPhoto(w2018.id, 'single');
+      let wines = useWineStore.getState().db!.wines;
+      expect(wines.find((w) => w.id === w2018.id)!.labelImageFileId).toBeNull();
+      expect(wines.find((w) => w.id === w2019.id)!.labelImageFileId).toBe('label_shared_group');
+      expect(deleteSpy).toHaveBeenCalledWith('label_custom_2018');
+
+      // 2) adoptGroupLabelPhoto로 재업로드 없이 기존 공통 라벨을 2018에 복원 적용
+      await useWineStore.getState().adoptGroupLabelPhoto(w2018.id, 'label_shared_group');
+      wines = useWineStore.getState().db!.wines;
+      expect(wines.find((w) => w.id === w2018.id)!.labelImageFileId).toBe('label_shared_group');
+
+      // 3) 2018에 다시 다른 개별 라벨 부여 후 2019에서 preserve_other_labels 삭제 -> 2019/2020만 삭제되고 2018 보호
+      useWineStore.setState({
+        db: {
+          ...useWineStore.getState().db!,
+          wines: useWineStore.getState().db!.wines.map((w) =>
+            w.id === w2018.id ? { ...w, labelImageFileId: 'label_keep_2018' } : w,
+          ),
+        },
+      });
+      deleteSpy.mockClear();
+      await useWineStore.getState().removeWineLabelPhoto(w2019.id, 'preserve_other_labels');
+      wines = useWineStore.getState().db!.wines;
+      expect(wines.find((w) => w.id === w2018.id)!.labelImageFileId).toBe('label_keep_2018');
+      expect(wines.find((w) => w.id === w2019.id)!.labelImageFileId).toBeNull();
+      expect(wines.find((w) => w.id === w2020.id)!.labelImageFileId).toBeNull();
+      expect(deleteSpy).toHaveBeenCalledWith('label_shared_group');
+      expect(deleteSpy).not.toHaveBeenCalledWith('label_keep_2018');
+    } finally {
+      deleteSpy.mockRestore();
+    }
+  });
+
+  it('renders scope selection sheet and 개별 라벨 badge in WineDetailSheet when sibling vintages exist', async () => {
+    const pickSpy = vi.spyOn(photoPicker, 'pickImageFile').mockResolvedValue(null);
+    const deleteSpy = vi.spyOn(LocalOnlyAdapter.prototype, 'deletePhoto').mockResolvedValue(undefined);
+    try {
+      const demoDb = createDemoDatabase();
+      demoDb.metadata.lastBackupAt = new Date().toISOString();
+      const soloWine = demoDb.wines[1];
+      soloWine.labelImageFileId = null;
+
+      const w2018 = demoDb.wines[0];
+      w2018.vintage = '2018';
+      w2018.labelImageFileId = 'label_art_2018';
+      const w2019: WineMaster = {
+        ...w2018,
+        id: 'wine-ui-2019',
+        vintage: '2019',
+        labelImageFileId: 'label_std_group',
+      };
+      const w2020: WineMaster = {
+        ...w2018,
+        id: 'wine-ui-2020',
+        vintage: '2020',
+        labelImageFileId: 'label_std_group',
+      };
+      demoDb.wines.push(w2019, w2020);
+      useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+      // 1) 단독 빈티지 와인은 범위 모달 없이 즉시 파일 피커 호출
+      const { rerender } = render(<WineDetailSheet wineId={soloWine.id} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
+      await waitFor(() => expect(pickSpy).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText('라벨 사진 적용 범위')).not.toBeInTheDocument();
+
+      // 2) 개별 라벨이 설정된 2018 와인은 '개별 라벨' 배지 표시 + 교체 시 범위 모달 & 기존 라벨 그대로 쓰기 제공
+      rerender(<WineDetailSheet wineId={w2018.id} onClose={vi.fn()} />);
+      expect(screen.getByText('개별 라벨')).toBeInTheDocument();
+      fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
+      expect(screen.getByText('라벨 사진 교체 범위')).toBeInTheDocument();
+      expect(screen.getByText('2018 빈티지만 교체')).toBeInTheDocument();
+      expect(screen.getByText('다른 빈티지 기존 라벨 그대로 쓰기')).toBeInTheDocument();
+
+      // '다른 빈티지 기존 라벨 그대로 쓰기' 클릭 시 2018이 공통 라벨(label_std_group)로 전환
+      fireEvent.click(screen.getByText('다른 빈티지 기존 라벨 그대로 쓰기'));
+      await waitFor(() =>
+        expect(
+          useWineStore.getState().db!.wines.find((w) => w.id === w2018.id)!.labelImageFileId,
+        ).toBe('label_std_group'),
+      );
+
+      // 3) 2018을 다시 개별 라벨로 되돌린 뒤 2019에서 교체·삭제 범위 모달에 '개별 라벨 제외 / 같은 라벨만 삭제' 표시 확인
+      act(() => {
+        useWineStore.setState({
+          db: {
+            ...useWineStore.getState().db!,
+            wines: useWineStore.getState().db!.wines.map((w) =>
+              w.id === w2018.id ? { ...w, labelImageFileId: 'label_art_2018_v2' } : w,
+            ),
+          },
+        });
+      });
+      rerender(<WineDetailSheet wineId={w2019.id} onClose={vi.fn()} />);
+      expect(screen.queryByText('개별 라벨')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
+      expect(screen.getByText('개별 라벨 제외하고 적용 (2개)')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('취소'));
+
+      fireEvent.click(screen.getByLabelText('라벨 사진 삭제'));
+      expect(screen.getByText('라벨 사진 삭제 범위')).toBeInTheDocument();
+      expect(screen.getByText('2019 빈티지만 삭제')).toBeInTheDocument();
+      expect(screen.getByText('같은 라벨 빈티지만 삭제 (2개)')).toBeInTheDocument();
+    } finally {
+      pickSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
   });
 });

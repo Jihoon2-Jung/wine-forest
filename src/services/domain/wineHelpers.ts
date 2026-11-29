@@ -41,6 +41,32 @@ export function buildWineLabelGroupKey(params: { name: string; color: WineColor 
   return `${normalizeNameForKey(params.name)}|${params.color}`;
 }
 
+/**
+ * 동일 (와인명, 색상) 그룹에서 가장 많은 빈티지가 공유 중인 대표 라벨 ID 반환.
+ * - 특정 빈티지만 개별 라벨로 변경했더라도 다수 빈티지가 쓰는 공통 라벨을 우선 상속
+ * - 동률인 경우 먼저 등장한 라벨을 결정론적으로 반환
+ */
+export function findRepresentativeGroupLabelId(
+  wines: readonly Pick<WineMaster, 'name' | 'color' | 'labelImageFileId'>[],
+  labelGroupKey?: string,
+): string | null {
+  const counts = new Map<string, number>();
+  for (const w of wines) {
+    if (!w.labelImageFileId) continue;
+    if (labelGroupKey !== undefined && buildWineLabelGroupKey(w) !== labelGroupKey) continue;
+    counts.set(w.labelImageFileId, (counts.get(w.labelImageFileId) ?? 0) + 1);
+  }
+  let bestId: string | null = null;
+  let bestCount = 0;
+  for (const [fileId, count] of counts) {
+    if (count > bestCount) {
+      bestId = fileId;
+      bestCount = count;
+    }
+  }
+  return bestId;
+}
+
 export function findMatchingWineMaster(
   wines: WineMaster[],
   params: {

@@ -2,8 +2,10 @@ import { Camera, ChevronDown, ChevronUp, Pencil, Plus, RotateCcw, Trash2, Users 
 import { useEffect, useMemo, useState } from 'react';
 import { WINE_COLORS, type WineColor, type WineMaster } from '@/types/schema';
 import {
+  buildWineLabelGroupKey,
   buildWineMasterKey,
   DRINKING_WINDOW_BADGE_META,
+  findRepresentativeGroupLabelId,
   formatBottleSizeBadge,
   formatDrinkingWindowRange,
   formatWineOrigin,
@@ -12,7 +14,7 @@ import {
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { pickImageFile } from '@/services/media/photoPicker';
-import { useWineStore } from '@/store/useWineStore';
+import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { PhotoLightbox, TastingPhotoThumb } from '@/components/common/PhotoLightbox';
@@ -36,8 +38,11 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
   const restoreBottleToStock = useWineStore((s) => s.restoreBottleToStock);
   const uploadWineLabelPhoto = useWineStore((s) => s.uploadWineLabelPhoto);
   const removeWineLabelPhoto = useWineStore((s) => s.removeWineLabelPhoto);
+  const adoptGroupLabelPhoto = useWineStore((s) => s.adoptGroupLabelPhoto);
 
   const [uploadingLabel, setUploadingLabel] = useState(false);
+  const [labelActionMode, setLabelActionMode] = useState<'upload' | 'delete' | null>(null);
+  const [labelActionBusy, setLabelActionBusy] = useState(false);
   const [lightboxFileId, setLightboxFileId] = useState<string | null>(null);
   const [consumeBottleId, setConsumeBottleId] = useState<string | null>(null);
   const [moveBottleId, setMoveBottleId] = useState<string | null>(null);
@@ -79,12 +84,57 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
     setLightboxFileId(null);
     setMasterError(null);
     setConfirmState(null);
+    setLabelActionMode(null);
   }, [wineId]);
 
   const locationMap = useMemo(
     () => new Map(db?.locations.map((l) => [l.id, l.displayName]) ?? []),
     [db],
   );
+
+  const labelGroupInfo = useMemo(() => {
+    if (!db || !wine) {
+      return {
+        siblingsCount: 0,
+        labeledSiblingsCount: 0,
+        sameLabelCount: 0,
+        otherDifferentLabelCount: 0,
+        preserveScopeCount: 0,
+        isCustomForThisVintage: false,
+        otherGroupLabelId: null as string | null,
+      };
+    }
+    const groupKey = buildWineLabelGroupKey(wine);
+    const siblings = db.wines.filter((w) => buildWineLabelGroupKey(w) === groupKey);
+    const otherSiblings = siblings.filter((w) => w.id !== wine.id);
+    const currentLabelId = wine.labelImageFileId ?? null;
+    const labeledSiblingsCount = siblings.filter((w) => Boolean(w.labelImageFileId)).length;
+    const sameLabelCount = currentLabelId
+      ? siblings.filter((w) => w.labelImageFileId === currentLabelId).length
+      : 0;
+    const otherSameLabelCount = currentLabelId
+      ? otherSiblings.filter((w) => w.labelImageFileId === currentLabelId).length
+      : 0;
+    const otherDifferentLabelCount = otherSiblings.filter(
+      (w) => Boolean(w.labelImageFileId) && w.labelImageFileId !== currentLabelId,
+    ).length;
+    const preserveScopeCount = siblings.filter(
+      (w) => !w.labelImageFileId || w.labelImageFileId === currentLabelId,
+    ).length;
+    const otherGroupLabelId = findRepresentativeGroupLabelId(otherSiblings);
+    return {
+      siblingsCount: siblings.length,
+      labeledSiblingsCount,
+      sameLabelCount,
+      otherDifferentLabelCount,
+      preserveScopeCount,
+      isCustomForThisVintage: Boolean(
+        currentLabelId && otherDifferentLabelCount > 0 && otherSameLabelCount === 0,
+      ),
+      otherGroupLabelId:
+        otherGroupLabelId && otherGroupLabelId !== currentLabelId ? otherGroupLabelId : null,
+    };
+  }, [db, wine]);
 
   const { inStockBottles, pastRecords } = useMemo(() => {
     if (!db || !wineId) return { inStockBottles: [], pastRecords: [] };
@@ -196,15 +246,69 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
       ? Math.round((ratedValues.reduce((acc, v) => acc + v, 0) / ratedValues.length) * 10) / 10
       : null;
 
-  const handlePickLabelPhoto = async () => {
+  const singleTargetLabel = sizeBadge
+    ? `${wine.vintage} (${sizeBadge})`
+    : wine.vintage === 'NV'
+      ? 'NV'
+      : `${wine.vintage} 빈티지`;
+
+  const handlePickLabelPhoto = async (scope: WineLabelScope) => {
     if (uploadingLabel) return;
     setUploadingLabel(true);
     try {
       const blob = await pickImageFile({ preset: 'label' });
       if (!blob) return;
-      await uploadWineLabelPhoto(wine.id, blob);
+      await uploadWineLabelPhoto(wine.id, blob, scope);
     } finally {
       setUploadingLabel(false);
+    }
+  };
+
+  const handleRequestPickLabelPhoto = () => {
+    if (uploadingLabel || labelActionBusy) return;
+    if (labelGroupInfo.siblingsCount <= 1) {
+      void handlePickLabelPhoto('single');
+      return;
+    }
+    setLabelActionMode('upload');
+  };
+
+  const handleRequestDeleteLabelPhoto = () => {
+    if (uploadingLabel || labelActionBusy || !wine.labelImageFileId) return;
+    if (labelGroupInfo.labeledSiblingsCount <= 1) {
+      setConfirmState({
+        title: '라벨 사진 삭제',
+        message: '등록된 라벨 사진을 삭제할까요?',
+        confirmLabel: '삭제',
+        tone: 'danger',
+        onConfirm: async () => {
+          await removeWineLabelPhoto(wine.id, 'single');
+        },
+      });
+      return;
+    }
+    setLabelActionMode('delete');
+  };
+
+  const handleRunDeleteWithScope = async (scope: WineLabelScope) => {
+    if (labelActionBusy) return;
+    setLabelActionBusy(true);
+    try {
+      await removeWineLabelPhoto(wine.id, scope);
+      setLabelActionMode(null);
+    } finally {
+      setLabelActionBusy(false);
+    }
+  };
+
+  const handleAdoptGroupLabel = async () => {
+    if (labelActionBusy || !labelGroupInfo.otherGroupLabelId) return;
+    setLabelActionBusy(true);
+    try {
+      await adoptGroupLabelPhoto(wine.id, labelGroupInfo.otherGroupLabelId);
+      setLabelActionMode(null);
+    } finally {
+      setLabelActionBusy(false);
     }
   };
 
@@ -229,14 +333,14 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 onClick={
                   wine.labelImageFileId
                     ? () => setLightboxFileId(wine.labelImageFileId ?? null)
-                    : () => void handlePickLabelPhoto()
+                    : handleRequestPickLabelPhoto
                 }
               />
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  disabled={uploadingLabel}
-                  onClick={() => void handlePickLabelPhoto()}
+                  disabled={uploadingLabel || labelActionBusy}
+                  onClick={handleRequestPickLabelPhoto}
                   className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2 py-1 text-[10px] font-bold text-secondary hover:border-forest hover:text-forest disabled:opacity-50"
                   title="라벨 사진 촬영 또는 선택"
                 >
@@ -246,19 +350,9 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 {wine.labelImageFileId && (
                   <button
                     type="button"
-                    disabled={uploadingLabel}
-                    onClick={() =>
-                      setConfirmState({
-                        title: '라벨 사진 삭제',
-                        message: '등록된 라벨 사진을 삭제할까요?',
-                        confirmLabel: '삭제',
-                        tone: 'danger',
-                        onConfirm: async () => {
-                          await removeWineLabelPhoto(wine.id);
-                        },
-                      })
-                    }
-                    className="rounded-lg border border-subtle bg-surface p-1 text-secondary hover:border-status-danger hover:text-status-danger"
+                    disabled={uploadingLabel || labelActionBusy}
+                    onClick={handleRequestDeleteLabelPhoto}
+                    className="rounded-lg border border-subtle bg-surface p-1 text-secondary hover:border-status-danger hover:text-status-danger disabled:opacity-50"
                     title="라벨 사진 삭제"
                     aria-label="라벨 사진 삭제"
                   >
@@ -276,6 +370,11 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 {sizeBadge && (
                   <span className="rounded-full bg-surface px-2 py-0.5 text-[11px] font-semibold text-secondary border border-subtle">
                     {sizeBadge}
+                  </span>
+                )}
+                {labelGroupInfo.isCustomForThisVintage && (
+                  <span className="rounded-full border border-forest/30 bg-forest/10 px-2 py-0.5 text-[10px] font-bold text-forest">
+                    개별 라벨
                   </span>
                 )}
                 {dwMeta && (
@@ -641,6 +740,167 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
           }
         }}
       />
+
+      <BottomSheet
+        open={Boolean(labelActionMode)}
+        onClose={labelActionBusy ? () => undefined : () => setLabelActionMode(null)}
+        dismissible={!labelActionBusy}
+        title={
+          labelActionMode === 'delete'
+            ? '라벨 사진 삭제 범위'
+            : wine.labelImageFileId
+              ? '라벨 사진 교체 범위'
+              : '라벨 사진 적용 범위'
+        }
+        subtitle={`${wine.name} · 동일 와인 ${labelGroupInfo.siblingsCount}개 빈티지`}
+        maxWidthClass="md:max-w-md"
+        footer={
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={labelActionBusy}
+              onClick={() => setLabelActionMode(null)}
+              className="rounded-xl border border-subtle bg-elevated px-4 py-2 text-xs font-semibold text-primary hover:bg-surface disabled:opacity-50"
+            >
+              취소
+            </button>
+          </div>
+        }
+      >
+        {labelActionMode === 'upload' ? (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={labelActionBusy || uploadingLabel}
+              onClick={() => {
+                setLabelActionMode(null);
+                void handlePickLabelPhoto('single');
+              }}
+              className="w-full rounded-xl border border-forest/40 bg-forest/8 px-3.5 py-3 text-left transition-colors hover:bg-forest/15 disabled:opacity-50"
+            >
+              <div className="text-sm font-bold text-forest">
+                {singleTargetLabel}만 {wine.labelImageFileId ? '교체' : '적용'}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-secondary">
+                다른 빈티지 라벨은 그대로 두고 {singleTargetLabel} 사진만 따로 설정합니다.
+              </p>
+            </button>
+
+            {labelGroupInfo.otherDifferentLabelCount > 0 &&
+              labelGroupInfo.preserveScopeCount > 1 &&
+              labelGroupInfo.preserveScopeCount < labelGroupInfo.siblingsCount && (
+                <button
+                  type="button"
+                  disabled={labelActionBusy || uploadingLabel}
+                  onClick={() => {
+                    setLabelActionMode(null);
+                    void handlePickLabelPhoto('preserve_other_labels');
+                  }}
+                  className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-3 text-left transition-colors hover:border-forest hover:bg-surface disabled:opacity-50"
+                >
+                  <div className="text-sm font-bold text-primary">
+                    개별 라벨 제외하고 적용 ({labelGroupInfo.preserveScopeCount}개)
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-secondary">
+                    다른 라벨이 설정된 {labelGroupInfo.otherDifferentLabelCount}개 빈티지는 유지하고 나머지{' '}
+                    {labelGroupInfo.preserveScopeCount}개에 적용합니다.
+                  </p>
+                </button>
+              )}
+
+            <button
+              type="button"
+              disabled={labelActionBusy || uploadingLabel}
+              onClick={() => {
+                setLabelActionMode(null);
+                void handlePickLabelPhoto('group');
+              }}
+              className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-3 text-left transition-colors hover:border-forest hover:bg-surface disabled:opacity-50"
+            >
+              <div className="text-sm font-bold text-primary">
+                같은 와인 전체 빈티지 {wine.labelImageFileId ? '덮어쓰기' : '적용'} (
+                {labelGroupInfo.siblingsCount}개)
+              </div>
+              <p
+                className={`mt-0.5 text-xs leading-relaxed ${
+                  labelGroupInfo.otherDifferentLabelCount > 0 ? 'text-status-warn' : 'text-secondary'
+                }`}
+              >
+                {labelGroupInfo.otherDifferentLabelCount > 0
+                  ? `이미 다른 라벨이 설정된 ${labelGroupInfo.otherDifferentLabelCount}개 빈티지까지 모두 새 사진으로 덮어씁니다.`
+                  : '동일한 와인명·색상의 모든 빈티지에 같은 라벨 사진을 공통 적용합니다.'}
+              </p>
+            </button>
+
+            {labelGroupInfo.otherGroupLabelId && (
+              <button
+                type="button"
+                disabled={labelActionBusy || uploadingLabel}
+                onClick={() => void handleAdoptGroupLabel()}
+                className="w-full rounded-xl border border-dashed border-subtle bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-forest disabled:opacity-50"
+              >
+                <div className="text-xs font-bold text-primary">
+                  {labelActionBusy ? '적용 중...' : '다른 빈티지 기존 라벨 그대로 쓰기'}
+                </div>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-secondary">
+                  사진을 다시 올리지 않고 다른 빈티지에 등록된 기존 라벨을 {singleTargetLabel}에도
+                  적용합니다.
+                </p>
+              </button>
+            )}
+          </div>
+        ) : labelActionMode === 'delete' ? (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={labelActionBusy}
+              onClick={() => void handleRunDeleteWithScope('single')}
+              className="w-full rounded-xl border border-status-danger/40 bg-status-danger/8 px-3.5 py-3 text-left transition-colors hover:bg-status-danger/15 disabled:opacity-50"
+            >
+              <div className="text-sm font-bold text-status-danger">
+                {labelActionBusy ? '삭제 중...' : `${singleTargetLabel}만 삭제`}
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-secondary">
+                다른 빈티지의 라벨은 유지하고 {singleTargetLabel}에서만 사진을 제거합니다.
+              </p>
+            </button>
+
+            {labelGroupInfo.otherDifferentLabelCount > 0 &&
+              labelGroupInfo.sameLabelCount > 1 &&
+              labelGroupInfo.sameLabelCount < labelGroupInfo.labeledSiblingsCount && (
+                <button
+                  type="button"
+                  disabled={labelActionBusy}
+                  onClick={() => void handleRunDeleteWithScope('preserve_other_labels')}
+                  className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-3 text-left transition-colors hover:border-status-danger hover:bg-surface disabled:opacity-50"
+                >
+                  <div className="text-sm font-bold text-primary">
+                    같은 라벨 빈티지만 삭제 ({labelGroupInfo.sameLabelCount}개)
+                  </div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-secondary">
+                    현재 같은 사진을 공유 중인 {labelGroupInfo.sameLabelCount}개 빈티지에서만 제거하고 다른
+                    개별 라벨은 유지합니다.
+                  </p>
+                </button>
+              )}
+
+            <button
+              type="button"
+              disabled={labelActionBusy}
+              onClick={() => void handleRunDeleteWithScope('group')}
+              className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-3 text-left transition-colors hover:border-status-danger hover:bg-surface disabled:opacity-50"
+            >
+              <div className="text-sm font-bold text-status-danger">
+                같은 와인 전체 빈티지 삭제 ({labelGroupInfo.labeledSiblingsCount}개)
+              </div>
+              <p className="mt-0.5 text-xs leading-relaxed text-secondary">
+                라벨이 등록된 동일 와인 {labelGroupInfo.labeledSiblingsCount}개 빈티지에서 모두
+                삭제합니다.
+              </p>
+            </button>
+          </div>
+        ) : null}
+      </BottomSheet>
     </>
   );
 }
