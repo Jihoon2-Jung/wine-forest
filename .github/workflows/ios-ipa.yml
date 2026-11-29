@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Print runner & Xcode environment
         run: |
@@ -37,7 +37,7 @@ jobs:
           xcodebuild -version
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -192,7 +192,7 @@ jobs:
           ls -lh ios/JH-Wine-Forest-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: JH-Wine-Forest-iOS-unsigned-ipa
           path: ios/JH-Wine-Forest-unsigned.ipa

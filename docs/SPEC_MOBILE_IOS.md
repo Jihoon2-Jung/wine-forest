@@ -543,4 +543,4 @@ Intel Mac에서는 Xcode 27(Apple Silicon 전용) 설치가 불가능하므로, 
    * `SceneDelegate.swift`: `willConnectTo` 콜드스타트 URL 전달 및 `openURLContexts` 다중 URL 순회 처리.
    * `ConfirmDialog.tsx`: 전 화면 `window.confirm`을 React `<ConfirmDialog>`로 전면 교체(iOS `WKWebView` `presentedViewController` 충돌 크래시 방지).
    * `Info.plist` / `photoPicker.ts`: `CFBundleDevelopmentRegion: ko` + `CFBundleLocalizations`(`ko`, `en`) 및 카메라 시트 한글 `promptLabel*` 적용.
-   * `vite.config.ts` / `.github/workflows/ios-ipa.yml`: Capacitor 빌드 Web GIS `<script>` 자동 제거, `bundle_id` 정규식 및 `REVERSED_ID` 일치 CI 검증 추가.
+   * `vite.config.ts` / `.github/workflows/ios-ipa.yml`: Capacitor 빌드 Web GIS `<script>` 자동 제거, `bundle_id` 정규식 및 `REVERSED_ID` 일치 CI 검증 추가, Node 24 공식 액션 업그레이드(`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`).

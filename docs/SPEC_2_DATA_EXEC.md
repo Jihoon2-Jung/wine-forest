@@ -301,8 +301,8 @@ wine-forest/
 * **`.github/workflows/deploy.yml`:**
   * `main` 브랜치 push 및 수동 실행(`workflow_dispatch`) 시 트리거.
   * **`build` / `deploy` 2개 Job 분리 (`deploy`가 `needs: build` 의존 — 단일 Job 내 아티팩트 인덱싱 레이스 방지):**
-    * `build`: `npm ci` → `npm run typecheck` → `npm run test` → `npm run build` (`env: VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}`) → `actions/configure-pages@v5` → `actions/upload-pages-artifact@v4` (`path: ./dist`)
-    * `deploy`: `actions/deploy-pages@v4` (`environment: github-pages`)
+    * `build`: `actions/checkout@v7` → `actions/setup-node@v7` (`node-version: 22`, `cache: npm`) → `npm ci` → `npm run typecheck` → `npm run test` → `npm run build` (`env: VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID }}`) → `actions/configure-pages@v6` → `actions/upload-pages-artifact@v5` (`path: ./dist`)
+    * `deploy`: `actions/deploy-pages@v5` (`environment: github-pages`)
   * 권한: `contents: read`, `pages: write`, `id-token: write`.
 
 ---
