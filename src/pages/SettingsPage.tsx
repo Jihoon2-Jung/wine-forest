@@ -1,5 +1,7 @@
 import {
   CalendarRange,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudDownload,
   Download,
@@ -61,6 +63,7 @@ export function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const labelsBundleInputRef = useRef<HTMLInputElement>(null);
   const [trackingDate, setTrackingDate] = useState(db?.metadata.trackingSinceDate ?? '2023-02-18');
+  const [trackingDateExpanded, setTrackingDateExpanded] = useState(false);
   const [recalcAll, setRecalcAll] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [pendingLabelImport, setPendingLabelImport] = useState<{
@@ -501,50 +504,68 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 5. 누적 지출 기준일 설정 */}
-      <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-          <CalendarRange className="h-4 w-4 text-forest" />
-          <span>누적 지출 기준일 (From_230218)</span>
-        </h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            value={trackingDate}
-            onChange={(e) => setTrackingDate(e.target.value)}
-            className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold tabular-nums text-primary"
-          />
-          <button
-            type="button"
-            disabled={actionBusy || !isTrackingDateValid}
-            onClick={() => void runAction(() => updateTrackingSinceDate(trackingDate, recalcAll))}
-            className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            기준일 저장
-          </button>
-        </div>
-        {!isTrackingDateValid && (
-          <p className="text-[11px] font-semibold text-status-danger">
-            유효한 날짜(YYYY-MM-DD)를 입력해 주세요.
-          </p>
-        )}
-        <label className="flex items-center gap-2 text-xs text-secondary">
-          <input
-            type="checkbox"
-            checked={recalcAll}
-            onChange={(e) => setRecalcAll(e.target.checked)}
-            className="accent-forest"
-          />
-          <span>저장 시 기존 모든 병의 포함 여부(includeInTrackingSince)를 새 기준일로 일괄 재계산</span>
-        </label>
-      </section>
-
-      {/* 5b. AI 와인 추천 API 설정 (BYOK 로컬 보관) */}
+      {/* 5. AI 와인 추천 API 설정 (BYOK 로컬 보관) */}
       <AiRecommendationSettingsCard
         defaultOpen={typeof window !== 'undefined' && window.location.hash.includes('section=ai')}
       />
 
-      {/* 6. 로컬 캐시 초기화 */}
+      {/* 6. 누적 지출 기준일 설정 (기본 접힘 · 일반 메뉴 최하단) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setTrackingDateExpanded((v) => !v)}
+          aria-expanded={trackingDateExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
+            <CalendarRange className="h-4 w-4 text-forest" />
+            <span>누적 지출 기준일 (From_230218)</span>
+          </h3>
+          {trackingDateExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
+
+        {trackingDateExpanded && (
+          <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="누적 지출 기준일"
+                value={trackingDate}
+                onChange={(e) => setTrackingDate(e.target.value)}
+                className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold tabular-nums text-primary"
+              />
+              <button
+                type="button"
+                disabled={actionBusy || !isTrackingDateValid}
+                onClick={() => void runAction(() => updateTrackingSinceDate(trackingDate, recalcAll))}
+                className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                기준일 저장
+              </button>
+            </div>
+            {!isTrackingDateValid && (
+              <p className="text-[11px] font-semibold text-status-danger">
+                유효한 날짜(YYYY-MM-DD)를 입력해 주세요.
+              </p>
+            )}
+            <label className="flex items-center gap-2 text-xs text-secondary">
+              <input
+                type="checkbox"
+                checked={recalcAll}
+                onChange={(e) => setRecalcAll(e.target.checked)}
+                className="accent-forest"
+              />
+              <span>저장 시 기존 모든 병의 포함 여부(includeInTrackingSince)를 새 기준일로 일괄 재계산</span>
+            </label>
+          </div>
+        )}
+      </section>
+
+      {/* 7. 로컬 캐시 초기화 */}
       <section className="flex items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-status-danger/5 p-4">
         <div>
           <h3 className="text-xs font-bold text-status-danger">로컬 캐시 초기화</h3>

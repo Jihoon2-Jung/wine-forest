@@ -151,7 +151,7 @@
   2. **빈티지 (필수):** 숫자 4자리 입력 + 우측 `[NV]` 원클릭 버튼.
   3. **색상 (필수):** 5종 컬러 세그먼트 버튼 (`R | W | SP | SW | RO`).
   4. **AI 사진 · 시음 적기 · 산지 추천 (선택 · 완전 무서버 BYOK):**
-     * 와인명·빈티지 입력 후 `[✨ AI 사진 · 적기 · 산지 추천]` 버튼 클릭 시 **Google Gemini API(기본 `gemini-3.8-flash` + Google Search Grounding)**로 시음 적기(`start~end` + 1줄 근거)와 국가·지역·세부지역·색상·생산자를 추천하고, **Google Custom Search 또는 Serper.dev**로 세로형 보틀 라벨 사진 후보(최대 6장)를 병렬 검색합니다.
+     * 와인명·빈티지 입력 후 `[✨ AI 사진 · 적기 · 산지 추천]` 버튼 클릭 시 **Google Gemini API(기본 `gemini-3.8-flash` + Google Search Grounding)**로 시음 적기(`start~end` + 1줄 근거)와 국가·지역·세부지역·색상·생산자를 추천하고, **Serper.dev**로 세로형 보틀 라벨 사진 후보(최대 6장)를 병렬 검색합니다.
      * 사용자가 아직 산지·색상을 수동 수정하지 않았으면 자동 반영 + `[산지 되돌리기]` 제공, 이미 수정한 상태라면 1탭 `[산지·색상 반영]` 버튼으로 안전 제안합니다.
      * 사진 후보 탭 시 모바일에서는 `@capacitor/core` 내장 `CapacitorHttp`로 CORS 제약 없이 메모리 `Blob`을 사전 다운로드(취소 시 Drive 고아 파일 0건)하고 `[입고하기]` 완료 시점에 500px WebP로 압축 업로드합니다 *(웹 CORS 차단 시 새 탭 열기·`Ctrl+V` 클립보드 붙여넣기·직접 사진 선택 폴백 제공)*.
   5. **3단계 산지 — 국가 · 지역 · 세부지역(선택):** 3단계 자동완성 콤보박스 (국가·지역 필수, 세부지역은 마을/밭/그랑크뤼가 있을 때만 입력하고 상위 단계에서 끝나면 공란 유지).
@@ -216,8 +216,8 @@
   * 구글 계정 연결 상태(네이티브 자동 갱신 활성 시 좁은 화면 줄바꿈 깨짐 방지를 위해 `모바일 앱` / `자동 갱신` 2줄 배지 표시), 마지막 동기화 시각, `[🔄 지금 동기화]`, `[🔑 구글 재인증]`
   * **백업 관리:** 마지막 자동 백업 일시 표시, `[💾 지금 수동 백업]`, 드라이브 `backups/` 영구 보관 스냅샷 목록 조회 및 **복원 직전 `pre_restore` 대피 백업 포함 원클릭 복원** *(토큰 만료 상태에서는 재인증 안내 카드 및 `[구글 재인증 후 백업 조회]` 버튼 표시)*
   * **데이터 관리:** `[⬇️ 로컬 JSON 내보내기]`(모바일 네이티브 공유 시트 지원), `[⬆️ JSON 파일로 덮어쓰기(Import)]`, **`[🖼️ 승인된 라벨 일괄 적용(approved_labels.json)]`** *(Phase 2-3B — 기존 라벨 중복 시 3버튼 `<BottomSheet>` 모달로 미등록만 적용 / 덮어쓰기 / 업로드 취소 선택; Android WebView `.json` 회색 비활성화 우회를 위해 `accept=".json,application/json,text/plain,*/*"` 적용 후 JS/Zod 엄격 검증)*, `[연결 해제 및 로컬 초기화]` (Drive 파일은 보존하고 현재 기기 `appState`·`photoCache`·메모리 ObjectURL·계정 연결을 함께 초기화 — 네이티브 호환을 위해 `"이 기기"` 문구 통일)
-  * **AI 와인 추천 설정 (`AiRecommendationSettingsCard`, BYOK 로컬 보관):** Google Gemini API 키·모델(기본 `gemini-3.8-flash` + 프리셋/커스텀) 및 라벨 사진 검색 공급자(`사용 안 함` / `Google Custom Search(API Key + CX)` / `Serper.dev`)를 기기 `localStorage`에만 보관(`wine_db.json`·Git·공유 링크 미저장, 로컬 초기화 시 함께 삭제)하고 `[연결 테스트]`로 즉시 검증.
-  * **기준일 설정:** 누적 지출 기준일(`trackingSinceDate`, 기본 `2023-02-18`) 확인·수정 및 기존 병 일괄 재계산 옵션
+  * **AI 와인 추천 설정 (`AiRecommendationSettingsCard`, BYOK 로컬 보관):** Google Gemini API 키·모델(기본 `gemini-3.8-flash` + 프리셋/커스텀) 및 선택적 라벨 사진 검색용 **Serper.dev API 키**를 기기 `localStorage`에만 보관(`wine_db.json`·Git·공유 링크 미저장, 로컬 초기화 시 함께 삭제)하고 `[연결 테스트]`로 즉시 검증.
+  * **기준일 설정 (일반 메뉴 최하단 · 로컬 캐시 초기화 바로 위, 기본 접힘):** 평소에는 제목(`누적 지출 기준일 (From_230218)`)만 표시하고 클릭하여 펼쳤을 때 누적 지출 기준일(`trackingSinceDate`, 기본 `2023-02-18`) 입력칸·저장 버튼·기존 병 일괄 재계산 옵션을 노출.
   * **공개 개인정보처리방침 & Safe-Area:** Google OAuth 프로덕션 브랜딩용 정적 페이지 `public/privacy.html`(`/wine-forest/privacy.html`, 한국어 본문 + 영문 요약 + Google API Limited Use 조항) 제공; `src/index.css`의 `.pt-safe`/`.pb-safe`는 `env(safe-area-inset-*, var(--safe-area-inset-*, 0px))` 폴백으로 iOS/Android 15~17(API 35+) Edge-to-Edge를 공용 지원.
 
 ### 3.9 무서버 읽기 전용 와인 리스트 공유 (`ShareListModal` & `SharedListPage`)

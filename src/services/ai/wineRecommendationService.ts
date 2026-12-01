@@ -37,7 +37,7 @@ export interface WineImageCandidate {
   width?: number;
   height?: number;
   sourceDomain?: string;
-  provider: 'google_cse' | 'serper';
+  provider: 'serper';
 }
 
 export class ImageDownloadCorsError extends Error {
@@ -432,7 +432,7 @@ export function rankWineImageCandidates(rawList: WineImageCandidate[], limit = 6
 }
 
 /**
- * Google Custom Search JSON API 또는 Serper.dev Google Images API로 보틀 후보 이미지 검색
+ * Serper.dev Google Images API로 보틀 후보 이미지 검색
  * - 네이티브(Android/iOS)에서는 CapacitorHttp 사용(CORS 제약 없음), 웹에서는 fetch 사용
  */
 export async function searchWineLabelImages(
@@ -448,145 +448,76 @@ export async function searchWineLabelImages(
   const limit = options?.limit ?? 6;
   const native = Capacitor.isNativePlatform();
 
-  if (config.imageSearchProvider === 'google_cse') {
-    const params = new URLSearchParams({
-      q: query,
-      searchType: 'image',
-      num: '8',
-      imgType: 'photo',
-      safe: 'active',
-      key: config.googleCseApiKey.trim(),
-      cx: config.googleCseCx.trim(),
+  const url = 'https://google.serper.dev/images';
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-API-KEY': config.serperApiKey.trim(),
+  };
+  const bodyObj = { q: query, num: 10 };
+
+  let status = 0;
+  let data: {
+    images?: Array<{
+      imageUrl?: string;
+      thumbnailUrl?: string;
+      title?: string;
+      imageWidth?: number;
+      imageHeight?: number;
+      domain?: string;
+    }>;
+    message?: string;
+  } = {};
+
+  if (native) {
+    const res = await CapacitorHttp.post({
+      url,
+      headers,
+      data: bodyObj,
+      connectTimeout: 10_000,
+      readTimeout: 12_000,
     });
-    const url = `https://www.googleapis.com/customsearch/v1?${params.toString()}`;
-
-    let status = 0;
-    let data: {
-      items?: Array<{
-        link?: string;
-        title?: string;
-        image?: { thumbnailLink?: string; width?: number; height?: number };
-      }>;
-      error?: { message?: string };
-    } = {};
-
-    if (native) {
-      const res = await CapacitorHttp.get({ url, connectTimeout: 10_000, readTimeout: 12_000 });
-      status = res.status;
-      data = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data ?? {});
-    } else {
-      const { signal, cleanup } = withTimeoutSignal(options?.signal, 12_000);
-      try {
-        const res = await fetch(url, { signal });
-        status = res.status;
-        data = await res.json().catch(() => ({}));
-      } finally {
-        cleanup();
-      }
-    }
-
-    if (status < 200 || status >= 300) {
-      if (status === 400 || status === 401 || status === 403) {
-        throw new Error(
-          `Google Custom Search 인증 오류(${status}): API 키 또는 검색엔진 ID(CX)를 확인해 주세요.`,
-        );
-      }
-      if (status === 429) {
-        throw new Error('Google Custom Search 일일 무료 한도(100회)를 초과했습니다.');
-      }
-      throw new Error(data.error?.message || `Google 이미지 검색 실패 (HTTP ${status})`);
-    }
-
-    const mapped: WineImageCandidate[] = (data.items ?? [])
-      .filter((item) => isValidHttpUrl(item.link))
-      .map((item, idx) => ({
-        id: `cse_${idx}_${item.link}`,
-        imageUrl: item.link!,
-        thumbnailUrl: isValidHttpUrl(item.image?.thumbnailLink) ? item.image?.thumbnailLink : undefined,
-        title: item.title,
-        width: item.image?.width,
-        height: item.image?.height,
-        sourceDomain: extractDomain(item.link!),
-        provider: 'google_cse',
-      }));
-
-    return rankWineImageCandidates(mapped, limit);
-  }
-
-  if (config.imageSearchProvider === 'serper') {
-    const url = 'https://google.serper.dev/images';
-    const headers = {
-      'Content-Type': 'application/json',
-      'X-API-KEY': config.serperApiKey.trim(),
-    };
-    const bodyObj = { q: query, num: 10 };
-
-    let status = 0;
-    let data: {
-      images?: Array<{
-        imageUrl?: string;
-        thumbnailUrl?: string;
-        title?: string;
-        imageWidth?: number;
-        imageHeight?: number;
-        domain?: string;
-      }>;
-      message?: string;
-    } = {};
-
-    if (native) {
-      const res = await CapacitorHttp.post({
-        url,
+    status = res.status;
+    data = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data ?? {});
+  } else {
+    const { signal, cleanup } = withTimeoutSignal(options?.signal, 12_000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
         headers,
-        data: bodyObj,
-        connectTimeout: 10_000,
-        readTimeout: 12_000,
+        body: JSON.stringify(bodyObj),
+        signal,
       });
       status = res.status;
-      data = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data ?? {});
-    } else {
-      const { signal, cleanup } = withTimeoutSignal(options?.signal, 12_000);
-      try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(bodyObj),
-          signal,
-        });
-        status = res.status;
-        data = await res.json().catch(() => ({}));
-      } finally {
-        cleanup();
-      }
+      data = await res.json().catch(() => ({}));
+    } finally {
+      cleanup();
     }
-
-    if (status < 200 || status >= 300) {
-      if (status === 401 || status === 403) {
-        throw new Error('Serper.dev API 키가 유효하지 않습니다. 설정에서 키를 확인해 주세요.');
-      }
-      if (status === 429) {
-        throw new Error('Serper.dev API 호출 한도에 도달했습니다.');
-      }
-      throw new Error(data.message || `Serper 이미지 검색 실패 (HTTP ${status})`);
-    }
-
-    const mapped: WineImageCandidate[] = (data.images ?? [])
-      .filter((item) => isValidHttpUrl(item.imageUrl))
-      .map((item, idx) => ({
-        id: `serper_${idx}_${item.imageUrl}`,
-        imageUrl: item.imageUrl!,
-        thumbnailUrl: isValidHttpUrl(item.thumbnailUrl) ? item.thumbnailUrl : undefined,
-        title: item.title,
-        width: item.imageWidth,
-        height: item.imageHeight,
-        sourceDomain: item.domain || extractDomain(item.imageUrl!),
-        provider: 'serper',
-      }));
-
-    return rankWineImageCandidates(mapped, limit);
   }
 
-  return [];
+  if (status < 200 || status >= 300) {
+    if (status === 401 || status === 403) {
+      throw new Error('Serper.dev API 키가 유효하지 않습니다. 설정에서 키를 확인해 주세요.');
+    }
+    if (status === 429) {
+      throw new Error('Serper.dev API 호출 한도에 도달했습니다.');
+    }
+    throw new Error(data.message || `Serper 이미지 검색 실패 (HTTP ${status})`);
+  }
+
+  const mapped: WineImageCandidate[] = (data.images ?? [])
+    .filter((item) => isValidHttpUrl(item.imageUrl))
+    .map((item, idx) => ({
+      id: `serper_${idx}_${item.imageUrl}`,
+      imageUrl: item.imageUrl!,
+      thumbnailUrl: isValidHttpUrl(item.thumbnailUrl) ? item.thumbnailUrl : undefined,
+      title: item.title,
+      width: item.imageWidth,
+      height: item.imageHeight,
+      sourceDomain: item.domain || extractDomain(item.imageUrl!),
+      provider: 'serper',
+    }));
+
+  return rankWineImageCandidates(mapped, limit);
 }
 
 function getHeaderCaseInsensitive(headers: Record<string, string> | undefined, name: string): string {
@@ -735,11 +666,10 @@ export async function testAiConfigConnection(
         config,
         { limit: 1 },
       );
-      const label = config.imageSearchProvider === 'google_cse' ? 'Google Custom Search' : 'Serper.dev';
       result.imageSearch =
         items.length > 0
-          ? { ok: true, message: `${label} 연결 성공 (이미지 후보 확인됨)` }
-          : { ok: true, message: `${label} 연결됨 (검색 결과 0건)` };
+          ? { ok: true, message: 'Serper.dev 연결 성공 (이미지 후보 확인됨)' }
+          : { ok: true, message: 'Serper.dev 연결됨 (검색 결과 0건)' };
     } catch (err) {
       result.imageSearch = {
         ok: false,

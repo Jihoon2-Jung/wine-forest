@@ -871,7 +871,7 @@ export function QuickAddModal() {
           {aiNeedsConfig && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] text-primary">
               <span>
-                설정에서 <strong>Gemini API 키</strong> 또는 <strong>이미지 검색 API 키</strong>를 먼저
+                설정에서 <strong>Gemini API 키</strong> 또는 <strong>Serper.dev API 키</strong>를 먼저
                 입력해 주세요.
               </span>
               <a

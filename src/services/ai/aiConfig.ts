@@ -13,23 +13,15 @@ export const GEMINI_MODEL_PRESETS = [
   { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (호환)' },
 ] as const;
 
-export type ImageSearchProvider = 'none' | 'google_cse' | 'serper';
-
 export interface AiRecommendationConfig {
   geminiApiKey: string;
   geminiModel: string;
-  imageSearchProvider: ImageSearchProvider;
-  googleCseApiKey: string;
-  googleCseCx: string;
   serperApiKey: string;
 }
 
 export const DEFAULT_AI_CONFIG: AiRecommendationConfig = {
   geminiApiKey: '',
   geminiModel: DEFAULT_GEMINI_MODEL,
-  imageSearchProvider: 'none',
-  googleCseApiKey: '',
-  googleCseCx: '',
   serperApiKey: '',
 };
 
@@ -45,13 +37,6 @@ function canUseLocalStorage(): boolean {
   }
 }
 
-function normalizeProvider(val: unknown): ImageSearchProvider {
-  if (val === 'google_cse' || val === 'serper' || val === 'none') {
-    return val;
-  }
-  return 'none';
-}
-
 export function normalizeAiConfig(raw: Partial<AiRecommendationConfig> | null | undefined): AiRecommendationConfig {
   const model = typeof raw?.geminiModel === 'string' && raw.geminiModel.trim()
     ? raw.geminiModel.trim()
@@ -59,9 +44,6 @@ export function normalizeAiConfig(raw: Partial<AiRecommendationConfig> | null | 
   return {
     geminiApiKey: typeof raw?.geminiApiKey === 'string' ? raw.geminiApiKey.trim() : '',
     geminiModel: model,
-    imageSearchProvider: normalizeProvider(raw?.imageSearchProvider),
-    googleCseApiKey: typeof raw?.googleCseApiKey === 'string' ? raw.googleCseApiKey.trim() : '',
-    googleCseCx: typeof raw?.googleCseCx === 'string' ? raw.googleCseCx.trim() : '',
     serperApiKey: typeof raw?.serperApiKey === 'string' ? raw.serperApiKey.trim() : '',
   };
 }
@@ -105,13 +87,7 @@ export function hasGeminiConfigured(config: AiRecommendationConfig): boolean {
 }
 
 export function hasImageSearchConfigured(config: AiRecommendationConfig): boolean {
-  if (config.imageSearchProvider === 'google_cse') {
-    return config.googleCseApiKey.trim().length > 0 && config.googleCseCx.trim().length > 0;
-  }
-  if (config.imageSearchProvider === 'serper') {
-    return config.serperApiKey.trim().length > 0;
-  }
-  return false;
+  return config.serperApiKey.trim().length > 0;
 }
 
 export function hasAnyAiFeatureConfigured(config: AiRecommendationConfig): boolean {

@@ -22,7 +22,6 @@ import {
   normalizeAiConfig,
   saveAiConfig,
   type AiRecommendationConfig,
-  type ImageSearchProvider,
 } from '@/services/ai/aiConfig';
 import {
   testAiConfigConnection,
@@ -48,7 +47,6 @@ export function AiRecommendationSettingsCard({
     () => !PRESET_MODEL_VALUES.has(loadAiConfig().geminiModel),
   );
   const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [showCseKey, setShowCseKey] = useState(false);
   const [showSerperKey, setShowSerperKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiConnectionTestResult | null>(null);
@@ -69,7 +67,7 @@ export function AiRecommendationSettingsCard({
   const handleTest = async () => {
     const normalized = normalizeAiConfig(draft);
     if (!hasAnyAiFeatureConfigured(normalized)) {
-      showToast('테스트할 Gemini API 키 또는 이미지 검색 키를 먼저 입력해 주세요.', 'warning');
+      showToast('테스트할 Gemini API 키 또는 Serper.dev API 키를 먼저 입력해 주세요.', 'warning');
       return;
     }
     setTesting(true);
@@ -90,11 +88,6 @@ export function AiRecommendationSettingsCard({
     setCustomModelMode(false);
     setTestResult(null);
     showToast('이 기기에 저장된 AI API 키를 모두 삭제했습니다.', 'info');
-  };
-
-  const handleSelectProvider = (provider: ImageSearchProvider) => {
-    setDraft((prev) => ({ ...prev, imageSearchProvider: provider }));
-    setTestResult(null);
   };
 
   return (
@@ -124,11 +117,7 @@ export function AiRecommendationSettingsCard({
               {anyReady
                 ? [
                     geminiReady ? savedConfig.geminiModel : null,
-                    imageSearchReady
-                      ? savedConfig.imageSearchProvider === 'google_cse'
-                        ? 'Google CSE'
-                        : 'Serper'
-                      : null,
+                    imageSearchReady ? 'Serper.dev' : null,
                   ]
                     .filter(Boolean)
                     .join(' · ')
@@ -243,159 +232,54 @@ export function AiRecommendationSettingsCard({
             </div>
           </div>
 
-          {/* 2. 라벨 사진 검색 API (Google Custom Search / Serper.dev 둘 다 지원) */}
-          <div className="space-y-2.5 rounded-xl border border-subtle bg-elevated/45 p-3.5">
-            <span className="block text-xs font-bold text-primary">
-              2. 라벨 사진 검색 API (Google Custom Search / Serper.dev)
-            </span>
-
-            <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="사진 검색 공급자">
-              {(
-                [
-                  { value: 'none', label: '사용 안 함' },
-                  { value: 'google_cse', label: 'Google CSE' },
-                  { value: 'serper', label: 'Serper.dev' },
-                ] as const
-              ).map((opt) => {
-                const active = draft.imageSearchProvider === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => handleSelectProvider(opt.value)}
-                    className={`rounded-xl border px-2 py-2 text-xs font-bold transition-colors ${
-                      active
-                        ? 'border-forest bg-forest text-white'
-                        : 'border-subtle bg-surface text-secondary hover:text-primary'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          {/* 2. 라벨 사진 검색 API (Serper.dev) */}
+          <div className="space-y-2 rounded-xl border border-subtle bg-elevated/45 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <span className="text-xs font-bold text-primary">
+                2. 라벨 사진 검색 API (Serper.dev · 선택)
+              </span>
+              <a
+                href="https://serper.dev/"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[11px] font-semibold text-forest underline"
+              >
+                API 키 발급 →
+              </a>
             </div>
 
-            {draft.imageSearchProvider === 'google_cse' && (
-              <div className="space-y-2 pt-1">
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <label htmlFor="ai-cse-key" className="text-[11px] font-semibold text-secondary">
-                    Google Custom Search JSON API 키
-                  </label>
-                  {draft.geminiApiKey && !draft.googleCseApiKey && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDraft((p) => ({ ...p, googleCseApiKey: p.geminiApiKey }))
-                      }
-                      className="text-[11px] font-semibold text-forest underline"
-                    >
-                      Gemini 키 복사
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    id="ai-cse-key"
-                    type={showCseKey ? 'text' : 'password'}
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.googleCseApiKey}
-                    onChange={(e) => {
-                      setDraft((p) => ({ ...p, googleCseApiKey: e.target.value }));
-                      setTestResult(null);
-                    }}
-                    placeholder="AIza..."
-                    className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCseKey((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary"
-                    aria-label={showCseKey ? 'Google CSE 키 숨기기' : 'Google CSE 키 보기'}
-                  >
-                    {showCseKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <label htmlFor="ai-cse-cx" className="text-[11px] font-semibold text-secondary">
-                      프로그래밍 검색엔진 ID (CX)
-                    </label>
-                    <a
-                      href="https://programmablesearchengine.google.com/"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-[11px] font-semibold text-forest underline"
-                    >
-                      검색엔진 ID 확인 →
-                    </a>
-                  </div>
-                  <input
-                    id="ai-cse-cx"
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.googleCseCx}
-                    onChange={(e) => {
-                      setDraft((p) => ({ ...p, googleCseCx: e.target.value }));
-                      setTestResult(null);
-                    }}
-                    placeholder="예: 0123456789abcdef0"
-                    className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary focus:border-forest focus:outline-none"
-                  />
-                </div>
+            <div className="space-y-1">
+              <label htmlFor="ai-serper-key" className="block text-[11px] font-semibold text-secondary">
+                Serper.dev API 키 (Google 이미지 검색 · 2,500회 무료)
+              </label>
+              <div className="relative">
+                <input
+                  id="ai-serper-key"
+                  type={showSerperKey ? 'text' : 'password'}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draft.serperApiKey}
+                  onChange={(e) => {
+                    setDraft((p) => ({ ...p, serperApiKey: e.target.value }));
+                    setTestResult(null);
+                  }}
+                  placeholder="Serper X-API-KEY"
+                  className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSerperKey((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary"
+                  aria-label={showSerperKey ? 'Serper API 키 숨기기' : 'Serper API 키 보기'}
+                >
+                  {showSerperKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
-            )}
+            </div>
 
-            {draft.imageSearchProvider === 'serper' && (
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between gap-1">
-                  <label htmlFor="ai-serper-key" className="text-[11px] font-semibold text-secondary">
-                    Serper.dev API 키 (Google 이미지 검색 · 월 2,500회 무료)
-                  </label>
-                  <a
-                    href="https://serper.dev/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[11px] font-semibold text-forest underline"
-                  >
-                    키 발급 →
-                  </a>
-                </div>
-                <div className="relative">
-                  <input
-                    id="ai-serper-key"
-                    type={showSerperKey ? 'text' : 'password'}
-                    autoComplete="off"
-                    spellCheck={false}
-                    value={draft.serperApiKey}
-                    onChange={(e) => {
-                      setDraft((p) => ({ ...p, serperApiKey: e.target.value }));
-                      setTestResult(null);
-                    }}
-                    placeholder="Serper X-API-KEY"
-                    className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowSerperKey((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary"
-                    aria-label={showSerperKey ? 'Serper API 키 숨기기' : 'Serper API 키 보기'}
-                  >
-                    {showSerperKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {draft.imageSearchProvider === 'none' && (
-              <p className="text-[11px] text-secondary">
-                사진 검색을 끄면 시음 적기·산지·색상만 Gemini로 추천받고, 라벨 사진은 직접 촬영·붙여넣기로 등록할 수 있습니다.
-              </p>
-            )}
+            <p className="text-[11px] text-secondary">
+              비워 두면 시음 적기·산지·색상만 Gemini로 추천받고, 라벨 사진은 직접 촬영·붙여넣기로 등록할 수 있습니다.
+            </p>
           </div>
 
           {/* 연결 테스트 결과 */}

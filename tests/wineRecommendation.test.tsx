@@ -59,8 +59,9 @@ vi.mock('@/services/storage/localCache', () => ({
 import { useWineStore } from '@/store/useWineStore';
 import { AiRecommendationSettingsCard } from '@/components/settings/AiRecommendationSettingsCard';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
+import { SettingsPage } from '@/pages/SettingsPage';
 
-describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE / Serper)', () => {
+describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)', () => {
   beforeEach(() => {
     clearAiConfig();
     mockCap.isNative = false;
@@ -73,29 +74,34 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     clearAiConfig();
   });
 
-  it('defaults Gemini model to gemini-3.8-flash, persists both image providers independently, and clears on local reset', async () => {
+  it('defaults Gemini model to gemini-3.8-flash, persists Serper.dev key, ignores legacy keys, and clears on local reset', async () => {
     const initial = loadAiConfig();
     expect(initial.geminiModel).toBe(DEFAULT_GEMINI_MODEL);
     expect(initial.geminiModel).toBe('gemini-3.8-flash');
     expect(hasGeminiConfigured(initial)).toBe(false);
     expect(hasImageSearchConfigured(initial)).toBe(false);
 
-    const saved = saveAiConfig({
-      geminiApiKey: 'test-gemini-key',
-      imageSearchProvider: 'google_cse',
-      googleCseApiKey: 'test-cse-key',
-      googleCseCx: 'test-cx-id',
-      serperApiKey: 'test-serper-key',
-    });
-    expect(hasGeminiConfigured(saved)).toBe(true);
-    expect(hasImageSearchConfigured(saved)).toBe(true);
-    expect(loadAiConfig().serperApiKey).toBe('test-serper-key');
+    // 레거시 저장 필드가 섞여 있어도 안전하게 정규화되어 Serper.dev 키만 유지
+    window.localStorage.setItem(
+      'jh-wine-forest-ai-config',
+      JSON.stringify({
+        geminiApiKey: 'test-gemini-key',
+        imageSearchProvider: 'google_cse',
+        googleCseApiKey: 'legacy-cse-key',
+        googleCseCx: 'legacy-cx-id',
+        serperApiKey: 'test-serper-key',
+      }),
+    );
+    const loaded = loadAiConfig();
+    expect(hasGeminiConfigured(loaded)).toBe(true);
+    expect(hasImageSearchConfigured(loaded)).toBe(true);
+    expect(loaded.serperApiKey).toBe('test-serper-key');
+    expect(Object.keys(loaded).sort()).toEqual(['geminiApiKey', 'geminiModel', 'serperApiKey']);
 
     // disconnectAndResetLocal 호출 시 기기 로컬 AI 키도 함께 초기화
     await useWineStore.getState().disconnectAndResetLocal();
     const afterReset = loadAiConfig();
     expect(afterReset.geminiApiKey).toBe('');
-    expect(afterReset.googleCseApiKey).toBe('');
     expect(afterReset.serperApiKey).toBe('');
     expect(afterReset.geminiModel).toBe('gemini-3.8-flash');
   });
@@ -163,84 +169,53 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     expect(extractJsonObjectFromText('no json here')).toBeNull();
   });
 
-  it('supports both Google Custom Search and Serper.dev and ranks portrait bottle images first', async () => {
+  it('searches Serper.dev Google Images, filters watermarks, and ranks portrait bottle images first', async () => {
     mockCap.isNative = false;
 
-    // 1) Google Custom Search
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            items: [
-              {
-                link: 'https://shutterstock.com/blocked-bottle.jpg',
-                title: 'Watermark',
-                image: { width: 400, height: 800 },
-              },
-              {
-                link: 'https://example.com/wide-banner.jpg',
-                title: 'Wide banner',
-                image: { width: 1200, height: 400 },
-              },
-              {
-                link: 'https://images.vivino.com/talbot-2018-bottle.png',
-                title: 'Chateau Talbot 2018 bottle',
-                image: {
-                  thumbnailLink: 'https://encrypted-tbn0.gstatic.com/thumb1',
-                  width: 350,
-                  height: 800,
-                },
-              },
-            ],
-          }),
-          { status: 200 },
-        ),
-      )
-      // 2) Serper.dev
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            images: [
-              {
-                imageUrl: 'https://www.wine-searcher.com/images/dom-2013.jpg',
-                thumbnailUrl: 'https://encrypted-tbn0.gstatic.com/thumb2',
-                title: 'Dom Perignon 2013 bottle',
-                imageWidth: 400,
-                imageHeight: 900,
-                domain: 'wine-searcher.com',
-              },
-            ],
-          }),
-          { status: 200 },
-        ),
-      );
-
-    const cseConfig = saveAiConfig({
-      imageSearchProvider: 'google_cse',
-      googleCseApiKey: 'cse-key',
-      googleCseCx: 'cx-123',
-    });
-    const cseItems = await searchWineLabelImages(
-      { name: 'Chateau Talbot', vintage: '2018', color: 'R' },
-      cseConfig,
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          images: [
+            {
+              imageUrl: 'https://shutterstock.com/blocked-bottle.jpg',
+              title: 'Watermark',
+              imageWidth: 400,
+              imageHeight: 800,
+              domain: 'shutterstock.com',
+            },
+            {
+              imageUrl: 'https://example.com/wide-banner.jpg',
+              title: 'Wide banner',
+              imageWidth: 1200,
+              imageHeight: 400,
+              domain: 'example.com',
+            },
+            {
+              imageUrl: 'https://images.vivino.com/talbot-2018-bottle.png',
+              thumbnailUrl: 'https://encrypted-tbn0.gstatic.com/thumb1',
+              title: 'Chateau Talbot 2018 bottle',
+              imageWidth: 350,
+              imageHeight: 800,
+              domain: 'vivino.com',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
     );
-    expect(String(fetchSpy.mock.calls[0][0])).toContain('www.googleapis.com/customsearch/v1');
-    expect(cseItems).toHaveLength(2);
-    expect(cseItems[0].imageUrl).toBe('https://images.vivino.com/talbot-2018-bottle.png');
-    expect(cseItems.some((c) => c.imageUrl.includes('shutterstock'))).toBe(false);
 
     const serperConfig = saveAiConfig({
-      imageSearchProvider: 'serper',
       serperApiKey: 'serper-key',
     });
     const serperItems = await searchWineLabelImages(
-      { name: 'Dom Perignon', vintage: '2013', color: 'SP' },
+      { name: 'Chateau Talbot', vintage: '2018', color: 'R' },
       serperConfig,
     );
-    expect(String(fetchSpy.mock.calls[1][0])).toBe('https://google.serper.dev/images');
-    expect(serperItems).toHaveLength(1);
+    expect(String(fetchSpy.mock.calls[0][0])).toBe('https://google.serper.dev/images');
+    expect(serperItems).toHaveLength(2);
+    expect(serperItems[0].imageUrl).toBe('https://images.vivino.com/talbot-2018-bottle.png');
     expect(serperItems[0].provider).toBe('serper');
+    expect(serperItems.some((c) => c.imageUrl.includes('shutterstock'))).toBe(false);
 
     // 초저해상도(<150px) 및 SVG 제외 확인
     const filtered = rankWineImageCandidates([
@@ -281,10 +256,10 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     ).rejects.toBeInstanceOf(ImageDownloadCorsError);
   });
 
-  it('renders AiRecommendationSettingsCard with gemini-3.8-flash default, provider switching, and connection test', async () => {
+  it('renders AiRecommendationSettingsCard with gemini-3.8-flash default, Serper.dev key input, and connection test', async () => {
     vi.spyOn(recommendationService, 'testAiConfigConnection').mockResolvedValueOnce({
       gemini: { ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' },
-      imageSearch: { ok: true, message: 'Google Custom Search 연결 성공 (이미지 후보 확인됨)' },
+      imageSearch: { ok: true, message: 'Serper.dev 연결 성공 (이미지 후보 확인됨)' },
     });
 
     render(<AiRecommendationSettingsCard defaultOpen />);
@@ -295,32 +270,21 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaTestGemini' },
     });
-    fireEvent.click(screen.getByRole('radio', { name: 'Google CSE' }));
-    fireEvent.change(screen.getByLabelText('Google Custom Search JSON API 키'), {
-      target: { value: 'AIzaTestCse' },
-    });
-    fireEvent.change(screen.getByLabelText('프로그래밍 검색엔진 ID (CX)'), {
-      target: { value: 'cx-demo-001' },
+    fireEvent.change(screen.getByLabelText('Serper.dev API 키 (Google 이미지 검색 · 2,500회 무료)'), {
+      target: { value: 'serper-demo-key' },
     });
 
     fireEvent.click(screen.getByText('설정 저장'));
     const saved = loadAiConfig();
     expect(saved.geminiApiKey).toBe('AIzaTestGemini');
-    expect(saved.imageSearchProvider).toBe('google_cse');
-    expect(saved.googleCseCx).toBe('cx-demo-001');
+    expect(saved.serperApiKey).toBe('serper-demo-key');
 
     fireEvent.click(screen.getByText('연결 테스트'));
     await waitFor(() =>
       expect(screen.getByText('Gemini 연결 성공 (gemini-3.8-flash)')).toBeInTheDocument(),
     );
     expect(
-      screen.getByText('Google Custom Search 연결 성공 (이미지 후보 확인됨)'),
-    ).toBeInTheDocument();
-
-    // Serper 전환 가능 확인
-    fireEvent.click(screen.getByRole('radio', { name: 'Serper.dev' }));
-    expect(
-      screen.getByLabelText('Serper.dev API 키 (Google 이미지 검색 · 월 2,500회 무료)'),
+      screen.getByText('Serper.dev 연결 성공 (이미지 후보 확인됨)'),
     ).toBeInTheDocument();
   });
 
@@ -333,7 +297,6 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     const sampleBlob = new Blob([new Uint8Array(600).fill(9)], { type: 'image/webp' });
     saveAiConfig({
       geminiApiKey: 'AIzaDemo',
-      imageSearchProvider: 'serper',
       serperApiKey: 'serper-demo',
     });
 
@@ -430,6 +393,49 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Google CSE 
     } finally {
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('places 누적 지출 기준일 directly above 로컬 캐시 초기화, collapsed by default with title only, and expands on click', async () => {
+    const demoDb = createDemoDatabase();
+    const fetchBackupsSpy = vi.fn(async () => undefined);
+    const origFetchBackups = useWineStore.getState().fetchBackups;
+    useWineStore.setState({
+      db: demoDb,
+      storageMode: 'local_test',
+      backups: [],
+      isLoadingBackups: false,
+      fetchBackups: fetchBackupsSpy,
+    });
+
+    try {
+      const { container } = render(<SettingsPage />);
+
+      // 섹션 순서 검증: AI 추천 설정 -> 누적 지출 기준일 -> 로컬 캐시 초기화
+      const headings = Array.from(container.querySelectorAll('section h3')).map(
+        (el) => el.textContent?.trim() ?? '',
+      );
+      const aiIdx = headings.findIndex((t) => t.includes('AI 와인 추천 설정'));
+      const trackingIdx = headings.findIndex((t) => t.includes('누적 지출 기준일'));
+      const resetIdx = headings.findIndex((t) => t.includes('로컬 캐시 초기화'));
+      expect(aiIdx).toBeGreaterThan(-1);
+      expect(trackingIdx).toBe(aiIdx + 1);
+      expect(resetIdx).toBe(trackingIdx + 1);
+
+      // 기본 접힘 상태: 제목 버튼만 노출되고 날짜 입력칸·저장 버튼 숨김
+      const toggleBtn = screen.getByRole('button', { name: /누적 지출 기준일/ });
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByLabelText('누적 지출 기준일')).not.toBeInTheDocument();
+      expect(screen.queryByText('기준일 저장')).not.toBeInTheDocument();
+
+      // 클릭하여 펼치면 입력칸과 저장 버튼 표시
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByLabelText('누적 지출 기준일')).toBeInTheDocument();
+      expect(screen.getByText('기준일 저장')).toBeInTheDocument();
+      await waitFor(() => expect(fetchBackupsSpy).toHaveBeenCalled());
+    } finally {
+      useWineStore.setState({ fetchBackups: origFetchBackups });
     }
   });
 });
