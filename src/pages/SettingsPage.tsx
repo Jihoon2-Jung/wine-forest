@@ -27,6 +27,7 @@ import { isGoogleAuthConfigured, isNativeAuth, isTokenValid } from '@/services/a
 import { useWineStore } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { AiRecommendationSettingsCard } from '@/components/settings/AiRecommendationSettingsCard';
 
 export function SettingsPage() {
   const db = useWineStore((s) => s.db);
@@ -537,6 +538,11 @@ export function SettingsPage() {
           <span>저장 시 기존 모든 병의 포함 여부(includeInTrackingSince)를 새 기준일로 일괄 재계산</span>
         </label>
       </section>
+
+      {/* 5b. AI 와인 추천 API 설정 (BYOK 로컬 보관) */}
+      <AiRecommendationSettingsCard
+        defaultOpen={typeof window !== 'undefined' && window.location.hash.includes('section=ai')}
+      />
 
       {/* 6. 로컬 캐시 초기화 */}
       <section className="flex items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-status-danger/5 p-4">

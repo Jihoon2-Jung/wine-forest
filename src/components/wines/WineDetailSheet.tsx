@@ -776,7 +776,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 setLabelActionMode(null);
                 void handlePickLabelPhoto('single');
               }}
-              className="w-full rounded-xl border border-forest/40 bg-forest/8 px-3.5 py-3 text-left transition-colors hover:bg-forest/15 disabled:opacity-50"
+              className="w-full rounded-xl border border-forest/40 bg-forest/[0.08] px-3.5 py-3 text-left transition-colors hover:bg-forest/15 disabled:opacity-50"
             >
               <div className="text-sm font-bold text-forest">
                 {singleTargetLabel}만 {wine.labelImageFileId ? '교체' : '적용'}
@@ -855,7 +855,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
               type="button"
               disabled={labelActionBusy}
               onClick={() => void handleRunDeleteWithScope('single')}
-              className="w-full rounded-xl border border-status-danger/40 bg-status-danger/8 px-3.5 py-3 text-left transition-colors hover:bg-status-danger/15 disabled:opacity-50"
+              className="w-full rounded-xl border border-status-danger/40 bg-status-danger/[0.08] px-3.5 py-3 text-left transition-colors hover:bg-status-danger/15 disabled:opacity-50"
             >
               <div className="text-sm font-bold text-status-danger">
                 {labelActionBusy ? '삭제 중...' : `${singleTargetLabel}만 삭제`}

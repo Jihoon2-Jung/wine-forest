@@ -42,6 +42,7 @@ import {
 } from '@/services/storage/localCache';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 import { syncEngine } from '@/services/storage/syncEngine';
+import { clearAiConfig } from '@/services/ai/aiConfig';
 import { compressImageFile, dataUrlToBlob } from '@/services/media/imageProcessor';
 import {
   clearAllPhotoCaches,
@@ -1032,6 +1033,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       await clearCachedState();
       await clearAllLocalBackups();
       await clearAllPhotoCaches();
+      clearAiConfig();
       set({
         db: null,
         fileId: null,

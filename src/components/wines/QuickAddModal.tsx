@@ -1,4 +1,16 @@
-import { ChevronDown, ChevronUp, Minus, Plus, Sparkles } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Loader2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   WINE_COLORS,
@@ -6,9 +18,31 @@ import {
   type WineColor,
   type WineMaster,
 } from '@/types/schema';
-import { getTodayIsoDate, formatWineOrigin, shouldIncludeInTrackingSince } from '@/services/domain/wineHelpers';
+import {
+  buildWineLabelGroupKey,
+  findMatchingWineMaster,
+  findRepresentativeGroupLabelId,
+  formatWineOrigin,
+  getTodayIsoDate,
+  shouldIncludeInTrackingSince,
+} from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
-import { useWineStore } from '@/store/useWineStore';
+import {
+  hasAnyAiFeatureConfigured,
+  hasGeminiConfigured,
+  hasImageSearchConfigured,
+  loadAiConfig,
+} from '@/services/ai/aiConfig';
+import {
+  downloadCandidateImageBlob,
+  ImageDownloadCorsError,
+  recommendWineWithGemini,
+  searchWineLabelImages,
+  type WineAiRecommendation,
+  type WineImageCandidate,
+} from '@/services/ai/wineRecommendationService';
+import { pickImageFile } from '@/services/media/photoPicker';
+import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import {
   getWineColorBorderCssVar,
@@ -40,6 +74,8 @@ export function QuickAddModal() {
   const closeQuickAdd = useWineStore((s) => s.closeQuickAdd);
   const db = useWineStore((s) => s.db);
   const addBottles = useWineStore((s) => s.addBottles);
+  const uploadWineLabelPhoto = useWineStore((s) => s.uploadWineLabelPhoto);
+  const showToast = useWineStore((s) => s.showToast);
 
   const [name, setName] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -74,11 +110,63 @@ export function QuickAddModal() {
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // AI 와인 추천 (시음 적기 · 산지 · 색상 · 라벨 사진 후보) 상태
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiRecommendation, setAiRecommendation] = useState<WineAiRecommendation | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNeedsConfig, setAiNeedsConfig] = useState(false);
+  const [aiMetaApplied, setAiMetaApplied] = useState(false);
+  const [imageCandidates, setImageCandidates] = useState<WineImageCandidate[]>([]);
+  const [imageSearchError, setImageSearchError] = useState<string | null>(null);
+  const [selectedCandidateId, setSelectedCandidateId] = useState<string | null>(null);
+  const [downloadingCandidateId, setDownloadingCandidateId] = useState<string | null>(null);
+  const [selectedLabelBlob, setSelectedLabelBlob] = useState<Blob | null>(null);
+  const [selectedLabelPreviewUrl, setSelectedLabelPreviewUrl] = useState<string | null>(null);
+  const [selectedLabelScope, setSelectedLabelScope] = useState<WineLabelScope>('single');
+  const [candidateCorsHintUrl, setCandidateCorsHintUrl] = useState<string | null>(null);
+  const [pickingLocalLabel, setPickingLocalLabel] = useState(false);
+
+  const userEditedMetaRef = useRef(false);
+  const prevMetaSnapshotRef = useRef<{
+    color: WineColor;
+    country: string;
+    region: string;
+    subRegion: string;
+    producer: string;
+  } | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const imageDownloadAbortRef = useRef<AbortController | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const replaceLabelPreview = (blob: Blob | null, candidateId: string | null) => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    if (blob) {
+      const nextUrl = URL.createObjectURL(blob);
+      previewUrlRef.current = nextUrl;
+      setSelectedLabelBlob(blob);
+      setSelectedLabelPreviewUrl(nextUrl);
+      setSelectedCandidateId(candidateId);
+    } else {
+      setSelectedLabelBlob(null);
+      setSelectedLabelPreviewUrl(null);
+      setSelectedCandidateId(null);
+    }
+  };
+
   useEffect(() => {
     return () => {
       if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
       if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+      aiAbortRef.current?.abort();
+      imageDownloadAbortRef.current?.abort();
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
     };
   }, []);
   const [includeTracking, setIncludeTracking] = useState(true);
@@ -159,12 +247,44 @@ export function QuickAddModal() {
   latestInitRef.current = { db, trackingSinceDate, locationOptions };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      aiAbortRef.current?.abort();
+      imageDownloadAbortRef.current?.abort();
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+      setSelectedLabelBlob(null);
+      setSelectedLabelPreviewUrl(null);
+      setSelectedCandidateId(null);
+      return;
+    }
     const {
       db: currentDb,
       trackingSinceDate: currentTrackingDate,
       locationOptions: currentLocs,
     } = latestInitRef.current;
+
+    aiAbortRef.current?.abort();
+    imageDownloadAbortRef.current?.abort();
+    setAiLoading(false);
+    setAiRecommendation(null);
+    setAiError(null);
+    setAiNeedsConfig(false);
+    setAiMetaApplied(false);
+    setImageCandidates([]);
+    setImageSearchError(null);
+    setDownloadingCandidateId(null);
+    setCandidateCorsHintUrl(null);
+    setSelectedLabelScope('single');
+    prevMetaSnapshotRef.current = null;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setSelectedLabelBlob(null);
+    setSelectedLabelPreviewUrl(null);
+    setSelectedCandidateId(null);
 
     setErrorMsg(null);
     setShowExtra(false);
@@ -190,6 +310,7 @@ export function QuickAddModal() {
         setSubRegion(found.subRegion ?? '');
         setBottleSizeMl(found.bottleSizeMl);
         setProducer(found.producer ?? '');
+        userEditedMetaRef.current = true;
         const hasExistingDw =
           found.drinkingWindowStart != null || found.drinkingWindowEnd != null;
         setDwStartStr(found.drinkingWindowStart ? String(found.drinkingWindowStart) : '');
@@ -207,6 +328,7 @@ export function QuickAddModal() {
     setSubRegion('');
     setBottleSizeMl(750);
     setProducer('');
+    userEditedMetaRef.current = false;
     setDwStartStr('');
     setDwEndStr('');
     setDwOverride(false);
@@ -258,6 +380,7 @@ export function QuickAddModal() {
     setVintage(w.vintage);
     setBottleSizeMl(w.bottleSizeMl);
     setProducer(w.producer ?? '');
+    userEditedMetaRef.current = true;
     const hasExistingDw = w.drinkingWindowStart != null || w.drinkingWindowEnd != null;
     setDwStartStr(w.drinkingWindowStart ? String(w.drinkingWindowStart) : '');
     setDwEndStr(w.drinkingWindowEnd ? String(w.drinkingWindowEnd) : '');
@@ -273,6 +396,207 @@ export function QuickAddModal() {
     }, 30);
     hintTimerRef.current = setTimeout(() => setVintageHintActive(false), 3500);
   };
+
+  const applyAiMetadata = (rec: WineAiRecommendation) => {
+    if (!prevMetaSnapshotRef.current) {
+      prevMetaSnapshotRef.current = { color, country, region, subRegion, producer };
+    }
+    if (rec.color) setColor(rec.color);
+    if (rec.country) setCountry(rec.country);
+    if (rec.region) setRegion(rec.region);
+    else if (rec.country) setRegion(rec.country);
+    if (rec.subRegion !== undefined) setSubRegion(rec.subRegion ?? '');
+    if (rec.producer && !producer.trim()) setProducer(rec.producer);
+    setAiMetaApplied(true);
+  };
+
+  const revertAiMetadata = () => {
+    const snap = prevMetaSnapshotRef.current;
+    if (!snap) return;
+    setColor(snap.color);
+    setCountry(snap.country);
+    setRegion(snap.region);
+    setSubRegion(snap.subRegion);
+    setProducer(snap.producer);
+    prevMetaSnapshotRef.current = null;
+    setAiMetaApplied(false);
+  };
+
+  const handleRunAiRecommend = async () => {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setErrorMsg('AI 추천을 받으려면 와인명을 먼저 입력해 주세요.');
+      return;
+    }
+    setErrorMsg(null);
+    const aiConfig = loadAiConfig();
+    if (!hasAnyAiFeatureConfigured(aiConfig)) {
+      setAiNeedsConfig(true);
+      return;
+    }
+
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    setAiNeedsConfig(false);
+    setAiLoading(true);
+    setAiError(null);
+    setImageSearchError(null);
+    setCandidateCorsHintUrl(null);
+    setAiRecommendation(null);
+    setAiMetaApplied(false);
+    setImageCandidates([]);
+    prevMetaSnapshotRef.current = null;
+
+    const cleanVintage = vintage.trim().toUpperCase() || 'NV';
+    const metaHints = userEditedMetaRef.current
+      ? { color, country, region, subRegion, producer }
+      : { producer: producer.trim() || undefined };
+
+    const geminiPromise = hasGeminiConfigured(aiConfig)
+      ? recommendWineWithGemini(
+          { name: trimmedName, vintage: cleanVintage, ...metaHints },
+          aiConfig,
+          { signal: controller.signal },
+        )
+      : Promise.resolve(null);
+
+    const imagePromise = hasImageSearchConfigured(aiConfig)
+      ? searchWineLabelImages(
+          {
+            name: trimmedName,
+            vintage: cleanVintage,
+            color: userEditedMetaRef.current ? color : undefined,
+          },
+          aiConfig,
+          { signal: controller.signal, limit: 6 },
+        )
+      : Promise.resolve(null);
+
+    try {
+      const [geminiRes, imageRes] = await Promise.allSettled([geminiPromise, imagePromise]);
+      if (controller.signal.aborted) return;
+
+      if (geminiRes.status === 'fulfilled' && geminiRes.value) {
+        const rec = geminiRes.value;
+        setAiRecommendation(rec);
+        if (rec.drinkingWindowStart !== null || rec.drinkingWindowEnd !== null) {
+          setDwOverride(true);
+          setDwStartStr(rec.drinkingWindowStart ? String(rec.drinkingWindowStart) : '');
+          setDwEndStr(rec.drinkingWindowEnd ? String(rec.drinkingWindowEnd) : '');
+        }
+        if (!userEditedMetaRef.current) {
+          prevMetaSnapshotRef.current = { color, country, region, subRegion, producer };
+          if (rec.color) setColor(rec.color);
+          if (rec.country) setCountry(rec.country);
+          if (rec.region) setRegion(rec.region);
+          else if (rec.country) setRegion(rec.country);
+          setSubRegion(rec.subRegion ?? '');
+          if (rec.producer && !producer.trim()) setProducer(rec.producer);
+          setAiMetaApplied(true);
+        }
+      } else if (geminiRes.status === 'rejected') {
+        const msg =
+          geminiRes.reason instanceof Error
+            ? geminiRes.reason.message
+            : 'Gemini 시음 적기 추천에 실패했습니다.';
+        setAiError(msg);
+      }
+
+      if (imageRes.status === 'fulfilled' && imageRes.value) {
+        setImageCandidates(imageRes.value);
+        if (imageRes.value.length === 0) {
+          setImageSearchError('검색된 보틀 사진 후보가 없습니다. 직접 촬영하거나 붙여넣기해 주세요.');
+        }
+      } else if (imageRes.status === 'rejected') {
+        const msg =
+          imageRes.reason instanceof Error
+            ? imageRes.reason.message
+            : '라벨 사진 검색에 실패했습니다.';
+        setImageSearchError(msg);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setAiLoading(false);
+      }
+    }
+  };
+
+  const handleSelectImageCandidate = async (candidate: WineImageCandidate) => {
+    if (selectedCandidateId === candidate.id && selectedLabelBlob) {
+      replaceLabelPreview(null, null);
+      setCandidateCorsHintUrl(null);
+      return;
+    }
+    imageDownloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    imageDownloadAbortRef.current = controller;
+
+    setDownloadingCandidateId(candidate.id);
+    setCandidateCorsHintUrl(null);
+    setImageSearchError(null);
+    try {
+      const blob = await downloadCandidateImageBlob(candidate, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      replaceLabelPreview(blob, candidate.id);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ImageDownloadCorsError) {
+        setCandidateCorsHintUrl(candidate.imageUrl);
+        setImageSearchError(
+          '웹 브라우저 보안(CORS)으로 원본을 직접 저장할 수 없습니다. 새 탭에서 이미지를 복사해 붙여넣기(Ctrl+V)하거나 다른 후보를 선택해 주세요.',
+        );
+      } else {
+        setImageSearchError(
+          err instanceof Error ? err.message : '후보 이미지를 불러오지 못했습니다.',
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setDownloadingCandidateId(null);
+      }
+    }
+  };
+
+  const handlePickLocalLabel = async () => {
+    if (pickingLocalLabel) return;
+    setPickingLocalLabel(true);
+    try {
+      const blob = await pickImageFile({ preset: 'label' });
+      if (!blob) return;
+      replaceLabelPreview(blob, 'local_custom');
+      setCandidateCorsHintUrl(null);
+      setImageSearchError(null);
+    } finally {
+      setPickingLocalLabel(false);
+    }
+  };
+
+  const handleFormPaste = (e: React.ClipboardEvent<HTMLFormElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          replaceLabelPreview(file, 'clipboard_paste');
+          setCandidateCorsHintUrl(null);
+          setImageSearchError(null);
+          showToast('클립보드 이미지를 라벨 사진으로 선택했습니다.', 'success');
+          return;
+        }
+      }
+    }
+  };
+
+  const existingSiblingLabelId = useMemo(() => {
+    if (!db || !name.trim()) return null;
+    const gKey = buildWineLabelGroupKey({ name: name.trim(), color });
+    return findRepresentativeGroupLabelId(db.wines, gKey);
+  }, [db, name, color]);
 
   const addQuickPrice = (delta: number) => {
     const current = Number(priceStr.replace(/[^0-9]/g, '')) || 0;
@@ -312,6 +636,7 @@ export function QuickAddModal() {
     }
     setSubmitting(true);
     try {
+      const hadExistingGroupLabel = Boolean(existingSiblingLabelId);
       const commitRes = await addBottles({
         name: trimmedName,
         producer: producer.trim() || undefined,
@@ -333,6 +658,21 @@ export function QuickAddModal() {
         drinkingWindowEnd: parsedDwEnd,
       });
       if (commitRes !== 'invalid') {
+        if (selectedLabelBlob) {
+          const latestWines = useWineStore.getState().db?.wines ?? [];
+          const matched = findMatchingWineMaster(latestWines, {
+            name: trimmedName,
+            vintage: cleanVintage,
+            bottleSizeMl: safeBottleSizeMl,
+            color,
+          });
+          if (matched) {
+            const effectiveScope: WineLabelScope = hadExistingGroupLabel
+              ? selectedLabelScope
+              : 'group';
+            await uploadWineLabelPhoto(matched.id, selectedLabelBlob, effectiveScope);
+          }
+        }
         closeQuickAdd();
       }
     } finally {
@@ -356,7 +696,11 @@ export function QuickAddModal() {
       subtitle="기존 와인은 자동완성으로 5초 만에 재입고할 수 있습니다."
       maxWidthClass="md:max-w-2xl"
     >
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        onPaste={handleFormPaste}
+        className="space-y-4"
+      >
         {errorMsg && (
           <div className="rounded-xl border border-status-danger/40 bg-status-danger/10 px-3.5 py-2.5 text-xs font-semibold text-status-danger">
             {errorMsg}
@@ -467,7 +811,10 @@ export function QuickAddModal() {
                   <button
                     key={c}
                     type="button"
-                    onClick={() => setColor(c)}
+                    onClick={() => {
+                      setColor(c);
+                      userEditedMetaRef.current = true;
+                    }}
                     className={`rounded-xl border py-2 text-xs font-bold transition-all ${
                       active
                         ? 'shadow-sm'
@@ -492,6 +839,230 @@ export function QuickAddModal() {
           </div>
         </div>
 
+        {/* 2b. AI 사진 · 시음 적기 · 산지 추천 바 & 인라인 결과 패널 */}
+        <div className="space-y-2.5 rounded-2xl border border-subtle bg-elevated/45 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={aiLoading || !name.trim()}
+              onClick={() => void handleRunAiRecommend()}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-gold/45 bg-gold/[0.12] px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {aiLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-gold" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-gold" />
+              )}
+              <span>{aiLoading ? 'AI 추천 검색 중...' : 'AI 사진 · 적기 · 산지 추천'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={pickingLocalLabel}
+              onClick={() => void handlePickLocalLabel()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary transition-colors hover:border-forest hover:text-forest disabled:opacity-50"
+              title="카메라 촬영 또는 앨범에서 라벨 사진 직접 선택"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>사진 선택</span>
+            </button>
+          </div>
+
+          {aiNeedsConfig && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] text-primary">
+              <span>
+                설정에서 <strong>Gemini API 키</strong> 또는 <strong>이미지 검색 API 키</strong>를 먼저
+                입력해 주세요.
+              </span>
+              <a
+                href="#/settings?section=ai"
+                onClick={() => closeQuickAdd()}
+                className="shrink-0 font-bold text-forest underline"
+              >
+                설정으로 이동 →
+              </a>
+            </div>
+          )}
+
+          {aiError && (
+            <p className="rounded-xl border border-status-danger/30 bg-status-danger/[0.08] px-3 py-2 text-[11px] font-medium text-status-danger">
+              {aiError}
+            </p>
+          )}
+
+          {aiRecommendation && (
+            <div className="space-y-1.5 rounded-xl border border-forest/25 bg-surface px-3 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="font-bold text-forest">
+                  ✨ AI 시음 적기:{' '}
+                  {aiRecommendation.drinkingWindowStart || aiRecommendation.drinkingWindowEnd
+                    ? `${aiRecommendation.drinkingWindowStart ?? ''}~${aiRecommendation.drinkingWindowEnd ?? ''}`
+                    : '정보 없음'}
+                </span>
+                {dwEstimate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDwOverride(false);
+                      setDwStartStr(String(dwEstimate.start));
+                      setDwEndStr(String(dwEstimate.end));
+                    }}
+                    className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-secondary underline hover:text-primary"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>기본 계산({dwEstimate.start}~{dwEstimate.end})</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] leading-relaxed text-secondary">{aiRecommendation.reason}</p>
+
+              {(aiRecommendation.country || aiRecommendation.region || aiRecommendation.color) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle/70 pt-1.5 text-[11px]">
+                  <span className="text-secondary">
+                    추천 산지·색상:{' '}
+                    <strong className="text-primary">
+                      {[
+                        aiRecommendation.color
+                          ? `${WINE_COLOR_LABELS[aiRecommendation.color]}(${aiRecommendation.color})`
+                          : null,
+                        aiRecommendation.country,
+                        aiRecommendation.region &&
+                        aiRecommendation.region !== aiRecommendation.country
+                          ? aiRecommendation.region
+                          : null,
+                        aiRecommendation.subRegion,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </strong>
+                  </span>
+                  {aiMetaApplied ? (
+                    <button
+                      type="button"
+                      onClick={revertAiMetadata}
+                      className="shrink-0 font-semibold text-secondary underline hover:text-primary"
+                    >
+                      산지 되돌리기
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => applyAiMetadata(aiRecommendation)}
+                      className="shrink-0 rounded-lg bg-forest/[0.12] px-2 py-0.5 font-bold text-forest hover:bg-forest hover:text-white"
+                    >
+                      산지·색상 반영
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {imageSearchError && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/30 bg-status-warn/[0.08] px-3 py-2 text-[11px] text-primary">
+              <span className="min-w-0 flex-1 leading-relaxed">{imageSearchError}</span>
+              {candidateCorsHintUrl && (
+                <a
+                  href={candidateCorsHintUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 font-bold text-forest underline"
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  <span>새 탭에서 열기</span>
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* 라벨 사진 후보 가로 스크롤 스트립 */}
+          {imageCandidates.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-secondary">
+                <span className="font-semibold">추천 라벨 사진 후보 (1탭 선택)</span>
+                <span>입고 완료 시 자동 저장</span>
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                {imageCandidates.map((cand) => {
+                  const isSelected = selectedCandidateId === cand.id && Boolean(selectedLabelBlob);
+                  const isBusy = downloadingCandidateId === cand.id;
+                  return (
+                    <button
+                      key={cand.id}
+                      type="button"
+                      disabled={Boolean(downloadingCandidateId)}
+                      onClick={() => void handleSelectImageCandidate(cand)}
+                      className={`relative flex h-24 w-16 shrink-0 flex-col items-center justify-center overflow-hidden rounded-xl border bg-surface p-1 transition-all ${
+                        isSelected
+                          ? 'border-forest ring-2 ring-forest/40'
+                          : 'border-subtle hover:border-forest/60'
+                      }`}
+                      title={cand.title || cand.sourceDomain || '라벨 후보 선택'}
+                    >
+                      <img
+                        src={cand.thumbnailUrl || cand.imageUrl}
+                        alt={cand.title || '와인 라벨 후보'}
+                        className="h-full w-full object-contain"
+                        loading="lazy"
+                      />
+                      {isBusy && (
+                        <span className="absolute inset-0 flex items-center justify-center bg-surface/75">
+                          <Loader2 className="h-4 w-4 animate-spin text-forest" />
+                        </span>
+                      )}
+                      {isSelected && !isBusy && (
+                        <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-forest text-white shadow-sm">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 선택된 라벨 사진 미리보기 & 형제 빈티지 범위 옵션 */}
+          {selectedLabelPreviewUrl && (
+            <div className="flex items-center gap-3 rounded-xl border border-forest/35 bg-surface px-3 py-2">
+              <img
+                src={selectedLabelPreviewUrl}
+                alt="선택된 라벨 미리보기"
+                className="h-14 w-10 shrink-0 rounded-lg border border-subtle bg-elevated object-cover"
+              />
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-xs font-bold text-forest">라벨 사진 선택됨</p>
+                {existingSiblingLabelId ? (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={selectedLabelScope === 'group'}
+                      onChange={(e) =>
+                        setSelectedLabelScope(e.target.checked ? 'group' : 'single')
+                      }
+                      className="h-3.5 w-3.5 rounded accent-forest"
+                    />
+                    <span>같은 와인의 기존 다른 빈티지 라벨도 함께 교체</span>
+                  </label>
+                ) : (
+                  <p className="text-[11px] text-secondary">
+                    입고 완료 시 500px WebP로 압축해 자동 등록됩니다.
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => replaceLabelPreview(null, null)}
+                className="shrink-0 rounded-lg p-1 text-secondary hover:bg-elevated hover:text-primary"
+                aria-label="선택된 라벨 사진 해제"
+                title="선택 해제"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* 3. 3단계 산지: 국가 → 지역 → 세부지역(선택) */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
@@ -502,7 +1073,10 @@ export function QuickAddModal() {
               id="add-country"
               list="country-suggestions"
               value={country}
-              onChange={(e) => setCountry(e.target.value)}
+              onChange={(e) => {
+                setCountry(e.target.value);
+                userEditedMetaRef.current = true;
+              }}
               placeholder="프랑스"
               className="w-full rounded-xl border border-subtle bg-elevated px-3 py-2 text-sm text-primary focus:border-forest focus:outline-none"
             />
@@ -521,7 +1095,10 @@ export function QuickAddModal() {
               id="add-region"
               list="region-suggestions"
               value={region}
-              onChange={(e) => setRegion(e.target.value)}
+              onChange={(e) => {
+                setRegion(e.target.value);
+                userEditedMetaRef.current = true;
+              }}
               placeholder="부르고뉴 (VDF는 프랑스)"
               className="w-full rounded-xl border border-subtle bg-elevated px-3 py-2 text-sm text-primary focus:border-forest focus:outline-none"
             />
@@ -540,7 +1117,10 @@ export function QuickAddModal() {
               id="add-subregion"
               list="subregion-suggestions"
               value={subRegion}
-              onChange={(e) => setSubRegion(e.target.value)}
+              onChange={(e) => {
+                setSubRegion(e.target.value);
+                userEditedMetaRef.current = true;
+              }}
               placeholder="에세죠, 생줄리앙 (없으면 공란)"
               className="w-full rounded-xl border border-subtle bg-elevated px-3 py-2 text-sm text-primary focus:border-forest focus:outline-none"
             />
