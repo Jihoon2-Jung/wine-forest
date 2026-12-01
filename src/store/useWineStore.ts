@@ -272,6 +272,7 @@ interface WineStoreState {
   // Modals (shared global triggers)
   quickAddPresetWineId: string | null;
   isQuickAddOpen: boolean;
+  isShareModalOpen: boolean;
 
   // Lifecycle & Auth
   hydrate: () => Promise<void>;
@@ -339,6 +340,8 @@ interface WineStoreState {
   resetFilters: () => void;
   openQuickAdd: (presetWineId?: string | null) => void;
   closeQuickAdd: () => void;
+  openShareModal: () => void;
+  closeShareModal: () => void;
   showToast: (text: string, tone?: ToastMessage['tone']) => void;
   clearToast: () => void;
 }
@@ -659,6 +662,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     toast: null,
     quickAddPresetWineId: null,
     isQuickAddOpen: false,
+    isShareModalOpen: false,
 
     hydrate: async () => {
       const theme = get().theme;
@@ -2361,6 +2365,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       set({ isQuickAddOpen: true, quickAddPresetWineId: presetWineId }),
 
     closeQuickAdd: () => set({ isQuickAddOpen: false, quickAddPresetWineId: null }),
+
+    openShareModal: () => set({ isShareModalOpen: true }),
+
+    closeShareModal: () => set({ isShareModalOpen: false }),
 
     showToast: (text, tone = 'info') => {
       const id = generateId();

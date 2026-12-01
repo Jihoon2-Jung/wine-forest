@@ -1,5 +1,5 @@
-import { LayoutGrid, List, Plus, RotateCcw, Share2, Wine } from 'lucide-react';
-import { lazy, Suspense, useDeferredValue, useMemo, useState } from 'react';
+import { ChevronDown, LayoutGrid, List, Plus, RotateCcw, Share2, Wine } from 'lucide-react';
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { WINE_COLOR_LABELS, type BottleInstance } from '@/types/schema';
 import { calculateWineGroupPrice } from '@/services/analytics/statsCalculator';
 import {
@@ -9,9 +9,13 @@ import {
   matchesRatingFilter,
   RATING_FILTER_LABELS,
 } from '@/services/domain/wineHelpers';
-import { useWineStore, type InventoryFilters } from '@/store/useWineStore';
+import {
+  useWineStore,
+  type InventoryFilters,
+  type InventorySortKey,
+} from '@/store/useWineStore';
 import { PriceText } from '@/components/common/PriceText';
-import { FilterBar } from '@/components/wines/FilterBar';
+import { FilterBar, INVENTORY_SORT_OPTIONS } from '@/components/wines/FilterBar';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
 import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 import { WineGroupCard, type WineGroupItem } from '@/components/wines/WineGroupCard';
@@ -60,13 +64,19 @@ export function buildFilterSummaryText(filters: InventoryFilters): string | unde
 export function InventoryPage() {
   const db = useWineStore((s) => s.db);
   const filters = useWineStore((s) => s.filters);
+  const setFilters = useWineStore((s) => s.setFilters);
   const resetFilters = useWineStore((s) => s.resetFilters);
   const openQuickAdd = useWineStore((s) => s.openQuickAdd);
+  const isShareModalOpen = useWineStore((s) => s.isShareModalOpen);
+  const openShareModal = useWineStore((s) => s.openShareModal);
+  const closeShareModal = useWineStore((s) => s.closeShareModal);
+  const showToast = useWineStore((s) => s.showToast);
 
   const [selectedWineId, setSelectedWineId] = useState<string | null>(null);
   const [quickConsumeWineId, setQuickConsumeWineId] = useState<string | null>(null);
   const [compactView, setCompactView] = useState(false);
-  const [isShareOpen, setIsShareOpen] = useState(false);
+
+  useEffect(() => () => closeShareModal(), [closeShareModal]);
 
   const filterSummary = useMemo(() => buildFilterSummaryText(filters), [filters]);
 
@@ -246,66 +256,90 @@ export function InventoryPage() {
     return { wine, bottles };
   }, [db, groups, quickConsumeWineId]);
 
+  useEffect(() => {
+    if (isShareModalOpen && groups.length === 0) {
+      closeShareModal();
+      showToast('현재 조건에 공유할 와인이 없습니다.', 'info');
+    }
+  }, [isShareModalOpen, groups.length, closeShareModal, showToast]);
+
   if (!db) return null;
 
   const hasAnyWineInCellar = db.wines.length > 0;
 
   return (
-    <div className="space-y-4">
-      {/* 상단 요약 스트립 + 데스크톱 밀도 전환 */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-surface px-4 py-3 shadow-card">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-sm">
-          <span className="font-bold text-primary tabular-nums">
-            표시 중 <strong className="text-forest">{totalVisibleBottles}병</strong> ·{' '}
-            {groups.length}종
+    <div className="space-y-3">
+      {/* 검색 + 상세 필터(바텀시트) + 빠른 필터 칩 1줄 */}
+      <FilterBar resultCount={groups.length} />
+
+      {/* 슬림 요약 텍스트 바 + 정렬 드롭다운 (테두리 박스 제거) */}
+      <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5">
+        <div className="flex min-w-0 items-baseline gap-1.5 text-xs">
+          <span className="shrink-0 font-bold text-primary tabular-nums">
+            <strong className="text-forest">{totalVisibleBottles}병</strong> · {groups.length}종
           </span>
           <span className="text-subtle">|</span>
-          <span className="text-xs text-secondary">
-            보유 총액{' '}
-            <PriceText value={totalVisibleValue} className="text-sm font-extrabold text-primary" />
+          <span className="truncate text-secondary">
+            <span className="hidden sm:inline">보유 </span>총액{' '}
+            <PriceText value={totalVisibleValue} className="font-bold text-primary" />
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* 정렬 드롭다운 */}
+          <div className="relative inline-flex items-center">
+            <select
+              aria-label="정렬 기준"
+              value={filters.sortBy}
+              onChange={(e) => setFilters({ sortBy: e.target.value as InventorySortKey })}
+              className="appearance-none rounded-lg border border-subtle/80 bg-surface/85 py-1 pl-2.5 pr-6 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
+            >
+              {INVENTORY_SORT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-1.5 h-3.5 w-3.5 text-secondary" />
+          </div>
+
+          {/* 데스크톱(lg+)용 공유 버튼 (모바일에서는 TopHeader 우측 아이콘으로 통합) */}
           <button
             type="button"
             disabled={groups.length === 0}
-            onClick={() => setIsShareOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-forest/30 bg-forest/10 px-3 py-1.5 text-xs font-bold text-forest transition-colors hover:bg-forest hover:text-white disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={openShareModal}
+            className="hidden items-center gap-1 rounded-lg border border-forest/30 bg-forest/10 px-2.5 py-1 text-xs font-bold text-forest transition-colors hover:bg-forest hover:text-white disabled:cursor-not-allowed disabled:opacity-45 lg:inline-flex"
             title="현재 필터링된 와인 리스트를 읽기 전용 링크로 공유"
           >
             <Share2 className="h-3.5 w-3.5" />
-            <span className="sm:hidden">공유</span>
-            <span className="hidden sm:inline">리스트 공유</span>
+            <span>공유</span>
           </button>
 
-          <div className="hidden items-center gap-1 rounded-xl border border-subtle bg-elevated p-0.5 md:flex">
+          {/* 데스크톱 밀도 전환 */}
+          <div className="hidden items-center gap-0.5 rounded-lg border border-subtle bg-elevated p-0.5 md:flex">
             <button
               type="button"
               onClick={() => setCompactView(false)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                 !compactView ? 'bg-surface text-primary shadow-sm' : 'text-secondary hover:text-primary'
               }`}
             >
-              <LayoutGrid className="h-3.5 w-3.5" />
+              <LayoutGrid className="h-3 w-3" />
               <span>카드</span>
             </button>
             <button
               type="button"
               onClick={() => setCompactView(true)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                 compactView ? 'bg-surface text-primary shadow-sm' : 'text-secondary hover:text-primary'
               }`}
             >
-              <List className="h-3.5 w-3.5" />
+              <List className="h-3 w-3" />
               <span>컴팩트</span>
             </button>
           </div>
         </div>
       </div>
-
-      {/* 검색 & 다중 필터 */}
-      <FilterBar />
 
       {/* 와인 카드 그리드 / 리스트 */}
       {groups.length === 0 ? (
@@ -379,11 +413,11 @@ export function InventoryPage() {
       />
 
       {/* 읽기 전용 리스트 공유 모달 (열릴 때 지연 로드) */}
-      {isShareOpen && (
+      {isShareModalOpen && groups.length > 0 && (
         <Suspense fallback={null}>
           <ShareListModal
-            open={isShareOpen}
-            onClose={() => setIsShareOpen(false)}
+            open={isShareModalOpen}
+            onClose={closeShareModal}
             groups={groups}
             filterSummary={filterSummary}
           />

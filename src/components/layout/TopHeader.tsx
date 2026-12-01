@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Moon, Settings, Sun } from 'lucide-react';
+import { Eye, EyeOff, Moon, Settings, Share2, Sun } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { SyncBadge } from '@/components/common/SyncBadge';
@@ -8,26 +8,28 @@ export function TopHeader() {
   const togglePrivacyMode = useWineStore((s) => s.togglePrivacyMode);
   const theme = useWineStore((s) => s.theme);
   const toggleTheme = useWineStore((s) => s.toggleTheme);
+  const openShareModal = useWineStore((s) => s.openShareModal);
   const location = useLocation();
+  const isInventory = location.pathname === '/';
   const isSettings = location.pathname === '/settings';
 
   return (
     <header className="sticky top-0 z-30 border-b border-subtle bg-surface/90 backdrop-blur-md pt-safe lg:hidden">
-      <div className="flex h-14 items-center justify-between px-4">
-        <Link to="/" className="flex items-center gap-2.5">
+      <div className="flex h-14 items-center justify-between px-3.5">
+        <Link to="/" className="flex min-w-0 items-center gap-2">
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
             alt="JH Wine Forest"
-            className="h-8 w-8 rounded-lg shadow-sm"
+            className="h-8 w-8 shrink-0 rounded-lg shadow-sm"
           />
-          <div className="leading-tight">
-            <span className="block font-serif text-sm font-bold tracking-tight text-primary">
+          <div className="min-w-0 leading-tight">
+            <span className="block truncate font-serif text-sm font-bold tracking-tight text-primary">
               JH Wine Forest
             </span>
           </div>
         </Link>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5">
           <SyncBadge compact />
 
           <button
@@ -53,6 +55,18 @@ export function TopHeader() {
           >
             {theme === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
           </button>
+
+          {isInventory && (
+            <button
+              type="button"
+              onClick={openShareModal}
+              className="rounded-full p-2 text-secondary transition-colors hover:bg-elevated hover:text-primary"
+              aria-label="와인 리스트 공유"
+              title="현재 와인 리스트를 읽기 전용 링크로 공유"
+            >
+              <Share2 className="h-[18px] w-[18px]" />
+            </button>
+          )}
 
           <Link
             to="/settings"

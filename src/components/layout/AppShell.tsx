@@ -9,7 +9,6 @@ import { ToastBar } from '@/components/common/ToastBar';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
 import { BottomNav } from './BottomNav';
 import { DesktopSidebar } from './DesktopSidebar';
-import { FabButton } from './FabButton';
 import { TopHeader } from './TopHeader';
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -98,12 +97,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="mx-auto max-w-7xl px-4 pt-4 pb-[calc(8rem+env(safe-area-inset-bottom,0px))] lg:px-8 lg:py-7">
+        <main className="mx-auto max-w-7xl px-4 pt-3.5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:px-8 lg:py-7">
           {children}
         </main>
       </div>
 
-      <FabButton />
       <BottomNav />
       <QuickAddModal />
       <ConflictModal />

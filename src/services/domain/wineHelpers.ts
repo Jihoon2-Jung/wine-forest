@@ -217,6 +217,21 @@ export function formatDrinkingWindowRange(
   return `~${end}`;
 }
 
+/**
+ * 카드 3행용 압축 음용 적기 범위 (2000년대 연도는 2자리 축약: '22–35')
+ */
+export function formatCompactDrinkingWindowRange(
+  wine: Pick<WineMaster, 'drinkingWindowStart' | 'drinkingWindowEnd'>,
+): string | null {
+  const start = wine.drinkingWindowStart ?? null;
+  const end = wine.drinkingWindowEnd ?? null;
+  if (start === null && end === null) return null;
+  const fmt = (y: number) => (y >= 2000 && y <= 2099 ? String(y).slice(2) : String(y));
+  if (start !== null && end !== null) return `${fmt(start)}–${fmt(end)}`;
+  if (start !== null) return `${fmt(start)}–`;
+  return `–${fmt(end!)}`;
+}
+
 export const DRINKING_WINDOW_BADGE_META: Record<
   Exclude<DrinkingWindowStatus, 'unset'>,
   { label: string; shortLabel: string; className: string }

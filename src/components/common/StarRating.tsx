@@ -4,9 +4,15 @@ interface StarRatingBadgeProps {
   rating: number | null | undefined;
   count?: number;
   size?: 'xs' | 'sm';
+  variant?: 'pill' | 'plain';
 }
 
-export function StarRatingBadge({ rating, count, size = 'xs' }: StarRatingBadgeProps) {
+export function StarRatingBadge({
+  rating,
+  count,
+  size = 'xs',
+  variant = 'pill',
+}: StarRatingBadgeProps) {
   if (rating === null || rating === undefined) return null;
   const isLegacyHundredScale = rating > 5;
   const formatted = isLegacyHundredScale
@@ -16,9 +22,15 @@ export function StarRatingBadge({ rating, count, size = 'xs' }: StarRatingBadgeP
       : rating.toFixed(1);
   return (
     <span
-      className={`inline-flex items-center gap-0.5 rounded-full border border-gold/35 bg-gold/[0.12] font-bold tabular-nums text-gold ${
-        size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-1.5 py-0.5 text-[11px]'
-      }`}
+      className={
+        variant === 'plain'
+          ? `inline-flex shrink-0 items-center gap-0.5 font-bold tabular-nums text-gold ${
+              size === 'sm' ? 'text-xs' : 'text-[11px]'
+            }`
+          : `inline-flex shrink-0 items-center gap-0.5 rounded-full border border-gold/35 bg-gold/[0.12] font-bold tabular-nums text-gold ${
+              size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-1.5 py-0.5 text-[11px]'
+            }`
+      }
       aria-label={`평점 ${isLegacyHundredScale ? formatted : `${formatted}점`}`}
     >
       <Star className={size === 'sm' ? 'h-3.5 w-3.5 fill-current' : 'h-3 w-3 fill-current'} />

@@ -36,12 +36,15 @@ vi.mock('@/services/storage/localCache', () => ({
   clearAllCachedPhotos: vi.fn(async () => undefined),
 }));
 
+import { MemoryRouter } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { InventoryPage } from '@/pages/InventoryPage';
+import { BottomNav } from '@/components/layout/BottomNav';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
 import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
+import { WineGroupCard } from '@/components/wines/WineGroupCard';
 import { StarRatingBadge } from '@/components/common/StarRating';
 import { WineThumbnail } from '@/components/common/WineThumbnail';
 
@@ -1267,6 +1270,8 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
     expect(screen.getByText('와인 별점없음')).toBeInTheDocument();
     expect(screen.getByText('5.0')).toBeInTheDocument();
 
+    // 상세 필터 바텀 시트 열기 후 평점 필터 조작
+    fireEvent.click(screen.getByLabelText('상세 필터'));
     const ratingSelect = screen.getByLabelText('평점 필터');
     const sortSelect = screen.getByLabelText('정렬 기준');
 
@@ -1383,5 +1388,101 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
     expect((sortSelect as HTMLSelectElement).value).toBe('date_desc');
     expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
     expect(screen.getByText('이력 미평가 와인')).toBeInTheDocument();
+  });
+});
+
+describe('Inventory Mobile UI Overhaul — Bottom Sheet Filter, Badge-Diet Card, & 5-Tab Nav', () => {
+  it('hides detailed filters inside the bottom sheet with numeric badge while keeping quick chips visible', () => {
+    const demoDb = createDemoDatabase();
+    useWineStore.getState().resetFilters();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(<InventoryPage />);
+
+    // 검색창 축약 플레이스홀더 및 빠른 칩 1줄 표시, 상세 필터(국가 등)는 초기 미노출
+    expect(screen.getByPlaceholderText('와인명, 지역, 보관 위치 검색')).toBeInTheDocument();
+    expect(screen.getByText('지금 적기')).toBeInTheDocument();
+    expect(screen.queryByLabelText('국가 필터')).not.toBeInTheDocument();
+
+    // 상세 필터 시트 오픈 -> 국가 + 평점 + 품절 포함 3개 적용 시 숫자 배지 '3' 표시
+    const filterBtn = screen.getByLabelText('상세 필터');
+    fireEvent.click(filterBtn);
+    fireEvent.change(screen.getByLabelText('국가 필터'), { target: { value: demoDb.wines[0].country } });
+    fireEvent.change(screen.getByLabelText('평점 필터'), { target: { value: 'RATED' } });
+    fireEvent.click(screen.getByLabelText(/품절 \/ 소비완료 와인 포함/));
+
+    expect(filterBtn).toHaveTextContent('3');
+
+    // 시트 닫기 후에도 숫자 배지 유지
+    fireEvent.click(screen.getByText(/종 보기$/));
+    expect(screen.queryByLabelText('국가 필터')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('상세 필터')).toHaveTextContent('3');
+
+    // 빠른 초기화 클릭 시 배지 사라짐
+    fireEvent.click(screen.getByText('초기화'));
+    expect(screen.getByLabelText('상세 필터')).not.toHaveTextContent('3');
+  });
+
+  it('renders badge-diet WineGroupCard with left-swipe quick consume and 5-tab BottomNav center add CTA', () => {
+    const demoDb = createDemoDatabase();
+    const wine: WineMaster = {
+      ...demoDb.wines[0],
+      vintage: '2013',
+      name: 'Perrier-Jouet Belle Epoque Rose',
+      country: '프랑스',
+      region: '상파뉴',
+      subRegion: undefined,
+      color: 'RO',
+      drinkingWindowStart: 2022,
+      drinkingWindowEnd: 2035,
+    };
+    const bottles = demoDb.bottles.filter((b) => b.wineId === wine.id);
+    const onQuickConsume = vi.fn();
+    const onOpenDetail = vi.fn();
+
+    const { container } = render(
+      <WineGroupCard
+        group={{
+          wine,
+          inStockBottles: bottles,
+          allBottles: bottles,
+          locationSummary: '거실',
+          latestPurchaseDate: '2026-01-01',
+        }}
+        onOpenDetail={onOpenDetail}
+        onQuickConsume={onQuickConsume}
+      />,
+    );
+
+    // 평소에는 빠른 소비 버튼 숨김 + 축약 적기 표기('적기 22–35') + 에메랄드 강조
+    expect(screen.queryByLabelText(`${wine.name} 빠른 소비`)).not.toBeInTheDocument();
+    const dwEl = screen.getByText('적기 22–35');
+    expect(dwEl.className).toContain('text-status-ok');
+
+    // 왼쪽 스와이프 시 빠른 소비 버튼 노출 및 클릭 시 콜백 호출
+    const swipeWrapper = container.firstElementChild as HTMLElement;
+    fireEvent.touchStart(swipeWrapper, { touches: [{ clientX: 220, clientY: 100 }] });
+    fireEvent.touchMove(swipeWrapper, { touches: [{ clientX: 140, clientY: 102 }] });
+    fireEvent.touchEnd(swipeWrapper);
+
+    const swipeConsumeBtn = screen.getByLabelText(`${wine.name} 빠른 소비`);
+    fireEvent.click(swipeConsumeBtn);
+    expect(onQuickConsume).toHaveBeenCalledTimes(1);
+
+    // 5단 하단 네비게이션(목록·셀러·입고·이력·통계) 중앙 '+ 입고' 버튼 검증
+    useWineStore.setState({ isQuickAddOpen: false });
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <BottomNav />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('목록')).toBeInTheDocument();
+    expect(screen.getByText('셀러')).toBeInTheDocument();
+    expect(screen.getByText('입고')).toBeInTheDocument();
+    expect(screen.getByText('이력')).toBeInTheDocument();
+    expect(screen.getByText('통계')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('와인 입고'));
+    expect(useWineStore.getState().isQuickAddOpen).toBe(true);
   });
 });
