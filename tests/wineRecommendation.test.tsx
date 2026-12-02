@@ -30,6 +30,7 @@ import {
   saveAiConfig,
 } from '@/services/ai/aiConfig';
 import {
+  buildEditableWineImageQuery,
   downloadCandidateImageBlob,
   extractJsonObjectFromText,
   ImageDownloadCorsError,
@@ -60,6 +61,7 @@ vi.mock('@/services/storage/localCache', () => ({
 import { useWineStore } from '@/store/useWineStore';
 import { AiRecommendationSettingsCard } from '@/components/settings/AiRecommendationSettingsCard';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
+import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 import { SettingsPage } from '@/pages/SettingsPage';
 
 describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)', () => {
@@ -564,5 +566,156 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
       );
     const retryRes = await testAiConfigConnection(cfg);
     expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' });
+  });
+
+  it('builds editable image search query with non-duplicate producer and vintage toggle', () => {
+    expect(
+      buildEditableWineImageQuery({
+        name: 'Dom Perignon',
+        producer: 'Moet & Chandon',
+        vintage: '2013',
+        color: 'SP',
+        includeVintage: true,
+      }),
+    ).toBe('Moet & Chandon Dom Perignon 2013 champagne bottle');
+
+    expect(
+      buildEditableWineImageQuery({
+        name: 'Opus One',
+        producer: 'Opus One',
+        vintage: '2018',
+        color: 'R',
+        includeVintage: false,
+      }),
+    ).toBe('Opus One wine bottle');
+  });
+
+  it('guides to Serper.dev settings in WineDetailSheet AI label replacement when Serper key is missing', () => {
+    saveAiConfig({ geminiApiKey: 'gemini-only-key', serperApiKey: '' });
+    const demoDb = createDemoDatabase();
+    const targetWine = demoDb.wines[0];
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    const searchSpy = vi.spyOn(recommendationService, 'searchWineLabelImages');
+    const onCloseDetail = vi.fn();
+
+    render(<WineDetailSheet wineId={targetWine.id} onClose={onCloseDetail} />);
+    fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
+    fireEvent.click(screen.getByText('AI 사진 추천'));
+
+    expect(searchSpy).not.toHaveBeenCalled();
+    expect(screen.getByText(/Serper\.dev API 키/)).toBeInTheDocument();
+    const settingsLink = screen.getByRole('link', { name: /설정으로 이동/ });
+    expect(settingsLink).toHaveAttribute('href', '#/settings?section=ai');
+    fireEvent.click(settingsLink);
+    expect(onCloseDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports AI label replacement in WineDetailSheet with editable query, preview before upload, scope, and failure retention', async () => {
+    saveAiConfig({ serperApiKey: 'serper-detail-key' });
+    const demoDb = createDemoDatabase();
+    demoDb.metadata.lastBackupAt = new Date().toISOString();
+    const w2018 = demoDb.wines[0];
+    w2018.name = '샤또 탈보';
+    w2018.producer = 'Chateau Talbot';
+    w2018.vintage = '2018';
+    w2018.labelImageFileId = 'old_label_2018';
+    const w2019 = {
+      ...w2018,
+      id: 'wine-ai-replace-2019',
+      vintage: '2019',
+      labelImageFileId: 'old_label_2019',
+    };
+    demoDb.wines.push(w2019);
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    const searchSpy = vi.spyOn(recommendationService, 'searchWineLabelImages').mockResolvedValue([
+      {
+        id: 'cand-talbot-1',
+        imageUrl: 'https://images.vivino.com/talbot-2018.jpg',
+        thumbnailUrl: 'https://images.vivino.com/talbot-2018-thumb.jpg',
+        title: 'Chateau Talbot 2018',
+        width: 400,
+        height: 900,
+        sourceDomain: 'vivino.com',
+        provider: 'serper',
+      },
+    ]);
+    const fakeBlob = new Blob([new Uint8Array(1024).fill(7)], { type: 'image/jpeg' });
+    vi.spyOn(recommendationService, 'downloadCandidateImageBlob').mockResolvedValue(fakeBlob);
+    vi.spyOn(imageProcessor, 'compressImageFile').mockResolvedValue({
+      blob: fakeBlob,
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: 300,
+      height: 500,
+    });
+    const uploadSpy = vi
+      .spyOn(LocalOnlyAdapter.prototype, 'uploadPhoto')
+      .mockRejectedValueOnce(new Error('일시적 업로드 실패'))
+      .mockResolvedValueOnce({ fileId: 'local_photo_talbot_ai' });
+    const deleteSpy = vi
+      .spyOn(LocalOnlyAdapter.prototype, 'deletePhoto')
+      .mockResolvedValue(undefined);
+
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-detail-preview');
+    URL.revokeObjectURL = vi.fn();
+
+    try {
+      render(<WineDetailSheet wineId={w2018.id} onClose={vi.fn()} />);
+      fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
+
+      // 전체 빈티지 덮어쓰기 범위 선택 후 AI 사진 추천 진입
+      fireEvent.click(screen.getByText(/같은 와인 전체 빈티지 덮어쓰기/));
+      fireEvent.click(screen.getByText('AI 사진 추천'));
+
+      await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
+      expect(searchSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ name: '샤또 탈보', vintage: '2018' }),
+        expect.objectContaining({ serperApiKey: 'serper-detail-key' }),
+        expect.objectContaining({ queryOverride: 'Chateau Talbot 샤또 탈보 2018 wine bottle' }),
+      );
+
+      // 빈티지 제외 토글 클릭 시 검색어가 빈티지 없이 재검색됨
+      fireEvent.click(screen.getByRole('button', { name: '2018 포함' }));
+      await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(2));
+      expect(searchSpy).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ queryOverride: 'Chateau Talbot 샤또 탈보 wine bottle' }),
+      );
+
+      // 후보 클릭 시 미리보기만 표시되며 즉시 업로드되지 않음
+      const candBtn = await screen.findByTitle('Chateau Talbot 2018');
+      fireEvent.click(candBtn);
+      await waitFor(() => expect(screen.getByText('미리보기 준비 완료')).toBeInTheDocument());
+      expect(uploadSpy).not.toHaveBeenCalled();
+
+      // 첫 번째 업로드 실패 시 시트가 닫히지 않고 미리보기가 유지되어 재시도 가능
+      fireEvent.click(screen.getByRole('button', { name: '이 사진으로 교체' }));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('미리보기 준비 완료')).toBeInTheDocument();
+
+      // 재시도 성공 시 선택한 group 범위(2018 + 2019 모두)에 새 라벨 반영 후 시트 닫힘
+      fireEvent.click(screen.getByRole('button', { name: '이 사진으로 교체' }));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(2));
+      await waitFor(() =>
+        expect(screen.queryByText('AI 라벨 사진 추천')).not.toBeInTheDocument(),
+      );
+
+      const updatedWines = useWineStore.getState().db!.wines;
+      expect(updatedWines.find((w) => w.id === w2018.id)?.labelImageFileId).toBe(
+        'local_photo_talbot_ai',
+      );
+      expect(updatedWines.find((w) => w.id === w2019.id)?.labelImageFileId).toBe(
+        'local_photo_talbot_ai',
+      );
+    } finally {
+      deleteSpy.mockRestore();
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
   });
 });

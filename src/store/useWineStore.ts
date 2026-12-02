@@ -324,7 +324,7 @@ interface WineStoreState {
   autoFillMissingDrinkingWindows: () => Promise<number>;
 
   // Phase 2-3A & 2-3B: Media (Label & Tasting Photos + Bulk Approved Label Bundle)
-  uploadWineLabelPhoto: (wineId: string, file: Blob, scope?: WineLabelScope) => Promise<void>;
+  uploadWineLabelPhoto: (wineId: string, file: Blob, scope?: WineLabelScope) => Promise<boolean>;
   removeWineLabelPhoto: (wineId: string, scope?: WineLabelScope) => Promise<void>;
   adoptGroupLabelPhoto: (wineId: string, labelImageFileId: string) => Promise<void>;
   uploadTastingPhoto: (file: Blob) => Promise<string | null>;
@@ -1950,15 +1950,15 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     uploadWineLabelPhoto: async (wineId, file, scope = 'group') => {
       const state = get();
       const db = state.db;
-      if (!db) return;
+      if (!db) return false;
       if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
         set({ syncStatus: 'auth_required' });
         get().showToast('사진을 업로드하려면 상단 [구글 재인증]을 먼저 눌러 주세요.', 'warning');
-        return;
+        return false;
       }
 
       const wine = db.wines.find((w) => w.id === wineId);
-      if (!wine) return;
+      if (!wine) return false;
 
       try {
         const processed = await compressImageFile(file, 'label');
@@ -1972,13 +1972,13 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         if (!latestDb || get().storageMode !== state.storageMode) {
           void adapter.deletePhoto(fileId).catch(() => undefined);
           void evictPhotoFromCache(fileId);
-          return;
+          return false;
         }
         const latestWine = latestDb.wines.find((w) => w.id === wineId);
         if (!latestWine) {
           void adapter.deletePhoto(fileId).catch(() => undefined);
           void evictPhotoFromCache(fileId);
-          return;
+          return false;
         }
 
         const targetGroupKey = buildWineLabelGroupKey(latestWine);
@@ -2015,6 +2015,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
               : '와인 라벨 사진을 등록했습니다.';
         const commitRes = await commitMutation(nextDb, toastMsg);
         cleanupUnreferencedPhotoFiles(oldFileIds, nextDb, commitRes === 'synced');
+        return true;
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
@@ -2023,6 +2024,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           const msg = err instanceof Error ? err.message : '라벨 사진 업로드에 실패했습니다.';
           get().showToast(msg, 'error');
         }
+        return false;
       }
     },
 

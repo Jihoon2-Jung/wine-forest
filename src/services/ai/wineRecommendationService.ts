@@ -541,6 +541,35 @@ export function buildWineImageSearchQuery(req: Pick<WineRecommendationRequest, '
 }
 
 /**
+ * 이미 입고된 와인의 라벨 교체 시 사용자가 편집할 수 있는 기본 검색어 생성
+ * - producer가 와인명에 포함되어 있지 않으면 앞에 보강해 검색 정확도를 높임
+ */
+export function buildEditableWineImageQuery(req: {
+  name: string;
+  producer?: string;
+  vintage: string;
+  color?: WineColor;
+  includeVintage?: boolean;
+}): string {
+  const cleanName = req.name.trim();
+  const cleanProducer = req.producer?.trim() ?? '';
+  const parts: string[] = [];
+
+  if (cleanProducer && !cleanName.toLowerCase().includes(cleanProducer.toLowerCase())) {
+    parts.push(cleanProducer);
+  }
+  if (cleanName) {
+    parts.push(cleanName);
+  }
+  const v = req.vintage.trim().toUpperCase();
+  if (req.includeVintage !== false && /^\d{4}$/.test(v)) {
+    parts.push(v);
+  }
+  parts.push(req.color === 'SP' ? 'champagne bottle' : 'wine bottle');
+  return parts.join(' ').trim();
+}
+
+/**
  * 와인 보틀 사진 후보 정렬·필터링 (세로형 보틀 비율·고해상도·신뢰 도메인 우선, 워터마크·초저해상도 제외)
  */
 export function rankWineImageCandidates(rawList: WineImageCandidate[], limit = 6): WineImageCandidate[] {
@@ -596,12 +625,12 @@ export function rankWineImageCandidates(rawList: WineImageCandidate[], limit = 6
 export async function searchWineLabelImages(
   req: Pick<WineRecommendationRequest, 'name' | 'vintage' | 'color'>,
   config: AiRecommendationConfig,
-  options?: { signal?: AbortSignal; limit?: number },
+  options?: { signal?: AbortSignal; limit?: number; queryOverride?: string },
 ): Promise<WineImageCandidate[]> {
   if (!hasImageSearchConfigured(config)) {
     return [];
   }
-  const query = buildWineImageSearchQuery(req);
+  const query = options?.queryOverride?.trim() || buildWineImageSearchQuery(req);
   if (!query) return [];
   const limit = options?.limit ?? 6;
   const native = Capacitor.isNativePlatform();

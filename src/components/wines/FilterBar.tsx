@@ -125,7 +125,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
             value={filters.query}
             onChange={(e) => setFilters({ query: e.target.value })}
             placeholder="와인명, 지역, 보관 위치 검색"
-            className="w-full rounded-2xl border border-subtle bg-surface py-2.5 pl-10 pr-9 text-sm text-primary shadow-card placeholder:text-secondary/70 focus:border-forest focus:outline-none"
+            className="w-full rounded-2xl border border-subtle bg-surface py-2.5 pl-10 pr-9 text-base text-primary shadow-card placeholder:text-secondary/70 focus:border-forest focus:outline-none sm:text-sm"
           />
           {filters.query && (
             <button

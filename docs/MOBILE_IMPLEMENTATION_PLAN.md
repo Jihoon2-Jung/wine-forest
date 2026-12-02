@@ -1,7 +1,7 @@
 # JH Wine Forest — 모바일 앱(iOS / Android) 전환 마스터 구현 계획 (Mobile v1.0)
 
 > **연관 문서 (모바일 시리즈):**
-> - **상태:** **M1~M6 완료 + Android 실기기 설치 · 전수 감사 패치 10건 · 무서버 공유 링크 · 빈티지별 라벨 선택 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp`) 완료 (2026-12-03 · `10개 스위트 / 87개 테스트` 통과 · 웹/모바일 듀얼 빌드 및 `cap sync` 통과)**
+> - **상태:** **M1~M6 완료 + Android 실기기 설치 · 전수 감사 패치 10건 · 무서버 공유 링크 · 빈티지별 라벨 선택 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp` · 기존 와인 AI 라벨 교체) · iOS/Android WebView 뷰포트 줌 잠금 완료 (2026-12-03 · `10개 스위트 / 90개 테스트` 통과 · 웹/모바일 듀얼 빌드 및 `cap sync` 통과)**
 > - **마스터 구현 계획:** `MOBILE_IMPLEMENTATION_PLAN.md` (본 문서)
 > - **Mac · iOS(+공통 코드 & Android 선행) 개발 작업지시서:** [SPEC_MOBILE_IOS.md](./SPEC_MOBILE_IOS.md)
 > - **Windows · Android 빌드/배포 실전 가이드:** [GUIDE_WIN_ANDROID.md](./GUIDE_WIN_ANDROID.md)
@@ -138,7 +138,7 @@ flowchart TD
 - [x] `npm run build` 실행 시 `dist/index.html`의 에셋 경로가 `/wine-forest/`로 유지되고 `dist/sw.js`, `dist/manifest.webmanifest`가 정상 생성되는가?
 - [x] `BUILD_TARGET=capacitor` 미지정 상태에서 `Capacitor.isNativePlatform()`이 `false`로 평가되어 웹 브라우저가 항상 `WebGisAuthAdapter`를 타는가?
 - [x] 웹 환경에서 `nativeBridge.ts`의 StatusBar / App / Filesystem / Share 호출이 동적/안전 가드로 스킵되거나 기존 Blob 다운로드로 폴백되는가?
-- [x] 기존 테스트 스위트 + 모바일 어댑터 · 전수 감사 · 무서버 공유 링크 · 빈티지별 라벨 선택 · 와인 목록/이력 세분화 평점 필터·정렬 · 모바일 UI 리디자인 · BYOK AI 와인 추천 회귀 테스트(`privacyMode`, `schemaValidation`, `statsCalculator`, `syncConflict`, `wineStore`, `phase2`, `authAdapter`, `auditFixes`, `shareLink`, `wineRecommendation` — 총 **10개 스위트 / 87개 테스트**)가 단 1건의 회귀 없이 모두 통과하는가?
+- [x] 기존 테스트 스위트 + 모바일 어댑터 · 전수 감사 · 무서버 공유 링크 · 빈티지별 라벨 선택 · 와인 목록/이력 세분화 평점 필터·정렬 · 모바일 UI 리디자인 · BYOK AI 와인 추천 및 기존 와인 AI 라벨 교체 회귀 테스트(`privacyMode`, `schemaValidation`, `statsCalculator`, `syncConflict`, `wineStore`, `phase2`, `authAdapter`, `auditFixes`, `shareLink`, `wineRecommendation` — 총 **10개 스위트 / 90개 테스트**)가 단 1건의 회귀 없이 모두 통과하는가?
 - [x] `.github/workflows/deploy.yml`의 `npm run typecheck && npm run test && npm run build` CI 파이프라인이 추가 환경변수나 네이티브 도구 없이 그대로 통과하는가?
 
 ---
@@ -151,3 +151,4 @@ flowchart TD
   3. **UI 투명도 & Safe-Area & 모달 스택:** `tokens.css`/`tailwind.config.ts` RGB `<alpha-value>` 채널 + `status.*` 토큰 전환(152건 복구), `FabButton`/`ToastBar`/`AppShell`/`OnboardingView`/`PhotoLightbox`/`BottomSheet` Safe-Area 및 `lg:` 통일, 중첩 모달 스택(`registerModalLayer`) + 참조 카운트 스크롤 잠금.
   4. **iOS 네이티브 브릿지·Swift·CI 안정화:** `capacitor.config.ts`·`ios/App/App/capacitor.config.json` `StatusBar.overlaysWebView: true`, `GoogleDriveAuthPlugin.swift` 메인 스레드 직렬화·`CFBundleURLSchemes` 사전 검증·`SCOPE_DENIED` `signOut()` 정리, `SceneDelegate.swift` 콜드스타트·다중 URL 전달, `nativeGoogleAuthAdapter.ts` 401 토큰 무효화·`forceRefresh`·`sessionGeneration`·오프라인 세션 보존, `nativeBridge.ts` `Share.share` 중복 `text` 제거, `ConfirmDialog.tsx` 신설로 전 화면 `window.confirm` 제거(WKWebView 크래시 방지), `Info.plist` 한국어 로컬라이제이션(`ko`/`en`), `vite.config.ts` Capacitor 빌드 Web GIS `<script>` 제거, `ios-ipa.yml` `bundle_id`·`REVERSED_ID` 검증 강화 및 Node 24 공식 액션 업그레이드(`checkout@v7`, `setup-node@v7`, `upload-artifact@v7`).
   5. **Android 실기기 & 전수 감사 패치 10건 (M6, `versionCode 2 / 1.0.1`):** Android 15~17(API 35+) `SystemBars` 상·하단 시스템 바 테마 동시 동기화 및 CSS `--safe-area-inset-*` 폴백(`capacitor.config.ts` `SystemBars` 설정 포함), `GoogleDriveAuthPlugin.kt` `SharedPreferences` 계정 영속화(`signOut()` 재시작 후 `revokeAccess` 보장)·`bridge.saveCall` 저메모리 안전성·네트워크 오류 세션 보존, 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `appStateChange`/`visibilitychange`) 및 `appRestoredResult` 카메라 복구 안내, `WineDetailSheet`/`QuickConsumeModal`/`HistoryCard` 사진 선택 이중 탭 잠금, `addBottles`/`consumeOrGiftBottle`/`updateTastingRecord` 검증 실패(`invalid`) 시 모달/초안·사진 보존, Android WebView `.json` 파일 피커 호환(`accept=".json,application/json,text/plain,*/*"`), `AndroidManifest.xml` `android:allowBackup="false"`, 네이티브 `"이 기기"` 문구 통일.
+  6. **iOS/Android WebView 뷰포트 자동 확대 영구 차단 & 기존 와인 AI 라벨 교체 통합 (2026-12-03):** `index.html`(`minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover`), `src/index.css`(`-webkit-text-size-adjust: 100%`, `touch-action: manipulation`), `FilterBar.tsx`(모바일 검색창 16px), `capacitor.config.ts`(`zoomEnabled: false`), `WineForestViewController.swift`(`scrollView` 줌 잠금 + `keyboardDidHide`/`didBecomeActive`/`viewDidAppear` 배율 1.0 복원), `MainActivity.kt`(`setSupportZoom(false)` · `builtInZoomControls = false` · `displayZoomControls = false`)로 iOS 입력창 자동 확대 고착 및 Android 줌 가능성 원천 차단; `WineLabelReplaceSheet.tsx` 통합 시트에서 `AI 사진 추천 / 앨범에서 선택 / 카메라로 촬영` + 다중 빈티지 범위 선택 동시 제공.

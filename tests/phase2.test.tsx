@@ -1004,18 +1004,27 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
       demoDb.wines.push(w2019, w2020);
       useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
 
-      // 1) 단독 빈티지 와인은 범위 모달 없이 즉시 파일 피커 호출
+      // 1) 단독 빈티지 와인은 범위 선택 없이 통합 라벨 선택 시트(AI 사진 추천·앨범·카메라)를 표시하고 앨범 선택 시 source:'photos'로 호출
       const { rerender } = render(<WineDetailSheet wineId={soloWine.id} onClose={vi.fn()} />);
       fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
-      await waitFor(() => expect(pickSpy).toHaveBeenCalledTimes(1));
-      expect(screen.queryByText('라벨 사진 적용 범위')).not.toBeInTheDocument();
+      expect(screen.getByText('라벨 사진 등록')).toBeInTheDocument();
+      expect(screen.getByText('AI 사진 추천')).toBeInTheDocument();
+      expect(screen.getByText('앨범에서 선택')).toBeInTheDocument();
+      expect(screen.getByText('카메라로 촬영')).toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: '라벨 사진 적용 범위' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText('앨범에서 선택'));
+      await waitFor(() =>
+        expect(pickSpy).toHaveBeenCalledWith({ source: 'photos', preset: 'label' }),
+      );
+      fireEvent.click(screen.getByText('취소'));
 
-      // 2) 개별 라벨이 설정된 2018 와인은 '개별 라벨' 배지 표시 + 교체 시 범위 모달 & 기존 라벨 그대로 쓰기 제공
+      // 2) 개별 라벨이 설정된 2018 와인은 '개별 라벨' 배지 표시 + 통합 교체 시트에 범위 라디오 & 기존 라벨 그대로 쓰기 제공
       rerender(<WineDetailSheet wineId={w2018.id} onClose={vi.fn()} />);
       expect(screen.getByText('개별 라벨')).toBeInTheDocument();
       fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
-      expect(screen.getByText('라벨 사진 교체 범위')).toBeInTheDocument();
+      expect(screen.getByText('교체 적용 범위')).toBeInTheDocument();
       expect(screen.getByText('2018 빈티지만 교체')).toBeInTheDocument();
+      expect(screen.getByText('AI 사진 추천')).toBeInTheDocument();
       expect(screen.getByText('다른 빈티지 기존 라벨 그대로 쓰기')).toBeInTheDocument();
 
       // '다른 빈티지 기존 라벨 그대로 쓰기' 클릭 시 2018이 공통 라벨(label_std_group)로 전환

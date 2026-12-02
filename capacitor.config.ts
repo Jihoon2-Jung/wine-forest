@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: 'com.jihoon.wineforest',
   appName: 'JH Wine Forest',
   webDir: 'dist',
+  zoomEnabled: false,
   server: {
     androidScheme: 'https',
     iosScheme: 'capacitor',
