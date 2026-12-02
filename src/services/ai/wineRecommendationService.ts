@@ -180,22 +180,167 @@ function parseWineColor(value: unknown): WineColor | undefined {
   return undefined;
 }
 
+function extractGoogleErrorMessage(bodyText: string): string | null {
+  if (!bodyText) return null;
+  try {
+    const parsed = JSON.parse(bodyText) as { error?: { message?: unknown }; message?: unknown };
+    const raw =
+      typeof parsed?.error?.message === 'string'
+        ? parsed.error.message
+        : typeof parsed?.message === 'string'
+          ? parsed.message
+          : null;
+    if (!raw) return null;
+    const oneLine = raw.replace(/\s+/g, ' ').trim();
+    return oneLine ? oneLine.slice(0, 140) : null;
+  } catch {
+    return null;
+  }
+}
+
 function mapGeminiHttpError(status: number, bodyText: string, model: string): Error {
+  const detail = extractGoogleErrorMessage(bodyText);
+  const suffix = detail ? ` (${detail})` : '';
+
   if (status === 401 || status === 403) {
-    return new Error('Gemini API 키가 유효하지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.');
+    return new Error(
+      `Gemini API 키가 유효하지 않거나 권한이 없습니다. 설정에서 키를 확인해 주세요.${suffix}`,
+    );
   }
   if (status === 404) {
     return new Error(
-      `선택한 모델(${model})을 찾을 수 없습니다. 설정에서 다른 Gemini 모델(예: gemini-flash-latest)로 변경해 보세요.`,
+      `선택한 모델(${model})을 찾을 수 없습니다. 설정에서 다른 Gemini 모델(예: gemini-flash-latest)로 변경해 보세요.${suffix}`,
     );
   }
   if (status === 429) {
-    return new Error('Gemini API 호출 한도(429)에 도달했습니다. 잠시 후 다시 시도해 주세요.');
+    return new Error(
+      `Gemini API 호출 한도(429)에 도달했습니다. 잠시 후 다시 시도하거나 할당량을 확인해 주세요.${suffix}`,
+    );
   }
   if (status === 400 && /api[_ ]?key/i.test(bodyText)) {
-    return new Error('Gemini API 키 형식이 올바르지 않습니다. 설정에서 키를 다시 확인해 주세요.');
+    return new Error(
+      `Gemini API 키 형식이 올바르지 않습니다. 설정에서 키를 다시 확인해 주세요.${suffix}`,
+    );
   }
-  return new Error(`Gemini API 요청 실패 (HTTP ${status})`);
+  return new Error(`Gemini API 요청 실패 (HTTP ${status})${suffix}`);
+}
+
+function buildGeminiGenerationConfig(
+  model: string,
+  options?: { temperature?: number; includeThinkingOverride?: boolean },
+): Record<string, unknown> {
+  const cfg: Record<string, unknown> = {};
+  if (options?.temperature !== undefined) {
+    cfg.temperature = options.temperature;
+  }
+  if (options?.includeThinkingOverride !== false) {
+    if (/^gemini-3/i.test(model)) {
+      cfg.thinkingConfig = { thinkingLevel: 'LOW' };
+    } else if (/^gemini-2\.5/i.test(model)) {
+      cfg.thinkingConfig = { thinkingBudget: 0 };
+    }
+  }
+  return cfg;
+}
+
+interface GeminiHttpResponse {
+  status: number;
+  data: unknown;
+  rawText: string;
+}
+
+function normalizeNetworkError(err: unknown): Error {
+  if (err instanceof Error) {
+    if (/timeout|timed out|SocketTimeoutException|NSURLErrorTimedOut/i.test(err.message)) {
+      return new Error('요청 시간이 초과되었습니다. 네트워크 상태를 확인해 주세요.');
+    }
+    return err;
+  }
+  return new Error('네트워크 요청에 실패했습니다.');
+}
+
+async function requestGeminiJson(params: {
+  method: 'GET' | 'POST';
+  url: string;
+  apiKey: string;
+  body?: Record<string, unknown>;
+  connectTimeoutMs: number;
+  readTimeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<GeminiHttpResponse> {
+  const native = Capacitor.isNativePlatform();
+  const headers: Record<string, string> = {
+    'x-goog-api-key': params.apiKey.trim(),
+  };
+  if (params.method === 'POST') {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  if (native) {
+    try {
+      const res =
+        params.method === 'GET'
+          ? await CapacitorHttp.get({
+              url: params.url,
+              headers,
+              connectTimeout: params.connectTimeoutMs,
+              readTimeout: params.readTimeoutMs,
+            })
+          : await CapacitorHttp.post({
+              url: params.url,
+              headers,
+              data: params.body ?? {},
+              connectTimeout: params.connectTimeoutMs,
+              readTimeout: params.readTimeoutMs,
+            });
+
+      if (params.signal?.aborted) {
+        throw params.signal.reason instanceof Error
+          ? params.signal.reason
+          : new Error('요청이 취소되었습니다.');
+      }
+
+      let data: unknown = res.data;
+      let rawText = '';
+      if (typeof res.data === 'string') {
+        rawText = res.data;
+        try {
+          data = JSON.parse(res.data);
+        } catch {
+          data = res.data;
+        }
+      } else if (res.data !== undefined && res.data !== null) {
+        rawText = JSON.stringify(res.data);
+      }
+      return { status: res.status, data, rawText };
+    } catch (err) {
+      throw normalizeNetworkError(err);
+    }
+  }
+
+  const { signal, cleanup } = withTimeoutSignal(params.signal, params.readTimeoutMs);
+  try {
+    const res = await fetch(params.url, {
+      method: params.method,
+      headers,
+      body: params.method === 'POST' ? JSON.stringify(params.body ?? {}) : undefined,
+      signal,
+    });
+    const rawText = await res.text().catch(() => '');
+    let data: unknown = null;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = rawText;
+      }
+    }
+    return { status: res.status, data, rawText };
+  } catch (err) {
+    throw normalizeNetworkError(err);
+  } finally {
+    cleanup();
+  }
 }
 
 function buildGeminiPrompt(req: WineRecommendationRequest): string {
@@ -272,7 +417,8 @@ export async function recommendWineWithGemini(
 
   const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const payload = {
+  const genConfig = buildGeminiGenerationConfig(model, { temperature: 0.2 });
+  const buildPayload = (includeThinkingOverride: boolean): Record<string, unknown> => ({
     contents: [
       {
         parts: [{ text: buildGeminiPrompt(req) }],
@@ -280,92 +426,104 @@ export async function recommendWineWithGemini(
     ],
     // 공식 REST 제약: Google Search Grounding 사용 시 responseMimeType: "application/json" 동시 지정 불가
     tools: [{ google_search: {} }],
-    generationConfig: {
+    generationConfig: buildGeminiGenerationConfig(model, {
       temperature: 0.2,
-    },
+      includeThinkingOverride,
+    }),
+  });
+
+  let httpRes = await requestGeminiJson({
+    method: 'POST',
+    url: endpoint,
+    apiKey: config.geminiApiKey,
+    body: buildPayload(true),
+    connectTimeoutMs: 8_000,
+    readTimeoutMs: 25_000,
+    signal: options?.signal,
+  });
+
+  // 일부 모델에서 thinkingConfig 미지원 400 반환 시 thinkingConfig 제거 후 1회 재시도
+  if (
+    httpRes.status === 400 &&
+    'thinkingConfig' in genConfig &&
+    /thinking/i.test(httpRes.rawText)
+  ) {
+    httpRes = await requestGeminiJson({
+      method: 'POST',
+      url: endpoint,
+      apiKey: config.geminiApiKey,
+      body: buildPayload(false),
+      connectTimeoutMs: 8_000,
+      readTimeoutMs: 25_000,
+      signal: options?.signal,
+    });
+  }
+
+  if (httpRes.status < 200 || httpRes.status >= 300) {
+    throw mapGeminiHttpError(httpRes.status, httpRes.rawText, model);
+  }
+
+  const data = (httpRes.data ?? {}) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+      groundingMetadata?: {
+        groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+      };
+    }>;
   };
 
-  const { signal, cleanup } = withTimeoutSignal(options?.signal, 18_000);
-  try {
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': config.geminiApiKey.trim(),
-      },
-      body: JSON.stringify(payload),
-      signal,
-    });
+  const candidate = data.candidates?.[0];
+  const rawText = (candidate?.content?.parts ?? [])
+    .map((p) => p.text ?? '')
+    .join('\n')
+    .trim();
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw mapGeminiHttpError(res.status, errText, model);
-    }
-
-    const data = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-        groundingMetadata?: {
-          groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
-        };
-      }>;
-    };
-
-    const candidate = data.candidates?.[0];
-    const rawText = (candidate?.content?.parts ?? [])
-      .map((p) => p.text ?? '')
-      .join('\n')
-      .trim();
-
-    const parsed = extractJsonObjectFromText(rawText);
-    if (!parsed) {
-      throw new Error('AI 추천 응답 형식을 해석하지 못했습니다. 다시 시도해 주세요.');
-    }
-
-    let start = parseValidYear(parsed.drinkingWindowStart);
-    let end = parseValidYear(parsed.drinkingWindowEnd);
-    if (start !== null && end !== null && start > end) {
-      start = null;
-      end = null;
-    }
-
-    const sources: Array<{ title: string; uri: string }> = [];
-    const seenUris = new Set<string>();
-    for (const chunk of candidate?.groundingMetadata?.groundingChunks ?? []) {
-      const uri = chunk.web?.uri;
-      if (isValidHttpUrl(uri) && !seenUris.has(uri)) {
-        seenUris.add(uri);
-        sources.push({
-          title: chunk.web?.title?.trim() || extractDomain(uri) || '참고 출처',
-          uri,
-        });
-        if (sources.length >= 3) break;
-      }
-    }
-
-    const color = parseWineColor(parsed.color);
-    const country = parseCleanText(parsed.country, 40);
-    const region = parseCleanText(parsed.region, 40);
-    const subRegion = parseCleanText(parsed.subRegion, 50);
-    const producer = parseCleanText(parsed.producer, 80);
-    const reason =
-      parseCleanText(parsed.reason, 120) ??
-      (start && end ? `Google 검색 기반 추천 (${start}~${end})` : 'Google 검색 기반 와인 정보 추천');
-
-    return {
-      drinkingWindowStart: start,
-      drinkingWindowEnd: end,
-      reason,
-      country,
-      region,
-      subRegion: subRegion && subRegion !== region && subRegion !== country ? subRegion : undefined,
-      color,
-      producer,
-      sources,
-    };
-  } finally {
-    cleanup();
+  const parsed = extractJsonObjectFromText(rawText);
+  if (!parsed) {
+    throw new Error('AI 추천 응답 형식을 해석하지 못했습니다. 다시 시도해 주세요.');
   }
+
+  let start = parseValidYear(parsed.drinkingWindowStart);
+  let end = parseValidYear(parsed.drinkingWindowEnd);
+  if (start !== null && end !== null && start > end) {
+    start = null;
+    end = null;
+  }
+
+  const sources: Array<{ title: string; uri: string }> = [];
+  const seenUris = new Set<string>();
+  for (const chunk of candidate?.groundingMetadata?.groundingChunks ?? []) {
+    const uri = chunk.web?.uri;
+    if (isValidHttpUrl(uri) && !seenUris.has(uri)) {
+      seenUris.add(uri);
+      sources.push({
+        title: chunk.web?.title?.trim() || extractDomain(uri) || '참고 출처',
+        uri,
+      });
+      if (sources.length >= 3) break;
+    }
+  }
+
+  const color = parseWineColor(parsed.color);
+  const country = parseCleanText(parsed.country, 40);
+  const region = parseCleanText(parsed.region, 40);
+  const subRegion = parseCleanText(parsed.subRegion, 50);
+  const producer = parseCleanText(parsed.producer, 80);
+  const reason =
+    parseCleanText(parsed.reason, 120) ??
+    (start && end ? `Google 검색 기반 추천 (${start}~${end})` : 'Google 검색 기반 와인 정보 추천');
+
+  return {
+    drinkingWindowStart: start,
+    drinkingWindowEnd: end,
+    reason,
+    country,
+    region,
+    subRegion: subRegion && subRegion !== region && subRegion !== country ? subRegion : undefined,
+    color,
+    producer,
+    sources,
+  };
 }
 
 export function buildWineImageSearchQuery(req: Pick<WineRecommendationRequest, 'name' | 'vintage' | 'color'>): string {
@@ -628,34 +786,75 @@ export async function testAiConfigConnection(
 
   if (hasGeminiConfigured(config)) {
     const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const { signal, cleanup } = withTimeoutSignal(undefined, 12_000);
+    const encodedModel = encodeURIComponent(model);
+    const modelMetaUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodedModel}`;
+    const generateUrl = `${modelMetaUrl}:generateContent`;
     try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': config.geminiApiKey.trim(),
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: 'Reply with OK' }] }],
-          generationConfig: { maxOutputTokens: 8, temperature: 0 },
-        }),
-        signal,
+      // 1단계: 모델 메타 조회(0.2초, 토큰 소모 0)로 API 키·모델 ID 유효성 즉시 검증
+      const metaRes = await requestGeminiJson({
+        method: 'GET',
+        url: modelMetaUrl,
+        apiKey: config.geminiApiKey,
+        connectTimeoutMs: 8_000,
+        readTimeoutMs: 10_000,
       });
-      if (res.ok) {
-        result.gemini = { ok: true, message: `Gemini 연결 성공 (${model})` };
+      if (metaRes.status < 200 || metaRes.status >= 300) {
+        result.gemini = {
+          ok: false,
+          message: mapGeminiHttpError(metaRes.status, metaRes.rawText, model).message,
+        };
       } else {
-        const txt = await res.text().catch(() => '');
-        result.gemini = { ok: false, message: mapGeminiHttpError(res.status, txt, model).message };
+        // 2단계: 경량 generateContent로 실제 추론·할당량 검증 (사고 모델 호환을 위해 maxOutputTokens: 8 제거 + LOW thinking)
+        const testGenConfig = buildGeminiGenerationConfig(model);
+        const buildTestBody = (includeThinkingOverride: boolean): Record<string, unknown> => {
+          const genCfg = buildGeminiGenerationConfig(model, { includeThinkingOverride });
+          const body: Record<string, unknown> = {
+            contents: [{ parts: [{ text: 'Reply with OK' }] }],
+          };
+          if (Object.keys(genCfg).length > 0) {
+            body.generationConfig = genCfg;
+          }
+          return body;
+        };
+
+        let genRes = await requestGeminiJson({
+          method: 'POST',
+          url: generateUrl,
+          apiKey: config.geminiApiKey,
+          body: buildTestBody(true),
+          connectTimeoutMs: 8_000,
+          readTimeoutMs: 15_000,
+        });
+
+        if (
+          genRes.status === 400 &&
+          'thinkingConfig' in testGenConfig &&
+          /thinking/i.test(genRes.rawText)
+        ) {
+          genRes = await requestGeminiJson({
+            method: 'POST',
+            url: generateUrl,
+            apiKey: config.geminiApiKey,
+            body: buildTestBody(false),
+            connectTimeoutMs: 8_000,
+            readTimeoutMs: 15_000,
+          });
+        }
+
+        if (genRes.status >= 200 && genRes.status < 300) {
+          result.gemini = { ok: true, message: `Gemini 연결 성공 (${model})` };
+        } else {
+          result.gemini = {
+            ok: false,
+            message: mapGeminiHttpError(genRes.status, genRes.rawText, model).message,
+          };
+        }
       }
     } catch (err) {
       result.gemini = {
         ok: false,
         message: err instanceof Error ? err.message : 'Gemini 연결에 실패했습니다.',
       };
-    } finally {
-      cleanup();
     }
   }
 

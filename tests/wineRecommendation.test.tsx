@@ -36,6 +36,7 @@ import {
   rankWineImageCandidates,
   recommendWineWithGemini,
   searchWineLabelImages,
+  testAiConfigConnection,
 } from '@/services/ai/wineRecommendationService';
 import * as recommendationService from '@/services/ai/wineRecommendationService';
 import * as imageProcessor from '@/services/media/imageProcessor';
@@ -437,5 +438,131 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     } finally {
       useWineStore.setState({ fetchBackups: origFetchBackups });
     }
+  });
+
+  it('uses native CapacitorHttp for Gemini on mobile with 2-step connection test, LOW thinking, and split connect/read timeouts', async () => {
+    mockCap.isNative = true;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    // 1) testAiConfigConnection: GET /models/{model} -> POST :generateContent (both via CapacitorHttp)
+    mockCap.httpGet.mockResolvedValueOnce({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      data: { name: 'models/gemini-3.8-flash' },
+    });
+    mockCap.httpPost.mockResolvedValueOnce({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      data: { candidates: [{ content: { parts: [{ text: 'OK' }] } }] },
+    });
+
+    const cfg = saveAiConfig({ geminiApiKey: 'native-gemini-key' });
+    const testRes = await testAiConfigConnection(cfg);
+    expect(testRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    expect(mockCap.httpGet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash',
+        connectTimeout: 8000,
+        readTimeout: 10000,
+      }),
+    );
+    expect(mockCap.httpPost).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+        connectTimeout: 8000,
+        readTimeout: 15000,
+        data: expect.objectContaining({
+          generationConfig: { thinkingConfig: { thinkingLevel: 'LOW' } },
+        }),
+      }),
+    );
+    // maxOutputTokens: 8 제거 확인
+    const sentTestData = mockCap.httpPost.mock.calls[0][0].data as {
+      generationConfig?: Record<string, unknown>;
+    };
+    expect(sentTestData.generationConfig?.maxOutputTokens).toBeUndefined();
+
+    // 2) recommendWineWithGemini도 네이티브에서 CapacitorHttp.post + connectTimeout 8s / readTimeout 25s 사용
+    mockCap.httpPost.mockResolvedValueOnce({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      data: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    drinkingWindowStart: 2026,
+                    drinkingWindowEnd: 2036,
+                    reason: '네이티브 테스트',
+                    color: 'R',
+                    country: '프랑스',
+                    region: '보르도',
+                    subRegion: '마고',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const rec = await recommendWineWithGemini({ name: 'Chateau Margaux', vintage: '2018' }, cfg);
+    expect(rec.country).toBe('프랑스');
+    expect(rec.subRegion).toBe('마고');
+    expect(mockCap.httpPost).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        connectTimeout: 8000,
+        readTimeout: 25000,
+      }),
+    );
+  });
+
+  it('surfaces Google error.message details and retries once without thinkingConfig on HTTP 400 thinking error', async () => {
+    mockCap.isNative = false;
+    const cfg = saveAiConfig({ geminiApiKey: 'test-key' });
+
+    // 1) 429 limit: 0 상세 메시지 노출 확인
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ name: 'models/gemini-3.8-flash' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 429, message: 'Quota exceeded for metric free_tier_requests, limit: 0' },
+          }),
+          { status: 429 },
+        ),
+      );
+    const quotaRes = await testAiConfigConnection(cfg);
+    expect(quotaRes.gemini?.ok).toBe(false);
+    expect(quotaRes.gemini?.message).toContain('429');
+    expect(quotaRes.gemini?.message).toContain('limit: 0');
+
+    // 2) thinkingConfig 미지원 400 응답 시 thinkingConfig 제외 후 1회 자동 재시도 성공
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ name: 'models/gemini-3.8-flash' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 400, message: 'Unknown field thinkingConfig in generationConfig' },
+          }),
+          { status: 400 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ candidates: [{ content: { parts: [{ text: 'OK' }] } }] }),
+          { status: 200 },
+        ),
+      );
+    const retryRes = await testAiConfigConnection(cfg);
+    expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' });
   });
 });
