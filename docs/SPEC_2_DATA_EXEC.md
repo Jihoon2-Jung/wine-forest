@@ -355,7 +355,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마, 230218 통계·3단계 산지, 충돌 감지·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·안정화 회귀, 웹/네이티브 인증 어댑터, 전수 감사 및 Android/공통 회귀, 무서버 공유 링크, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` 진단·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌) 100% 통과 (**11 suites / 94 tests**) + `tests/test_bottle_cutout.py` (**19 tests**) & `tests/test_instagram_review_importer.py` (**7 tests**) Python 단위·통합 테스트 100% 통과
+- [x] `npm run test` 모든 단위 테스트(스키마, 230218 통계·3단계 산지, 충돌 감지·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·안정화 회귀, 웹/네이티브 인증 어댑터, 전수 감사 및 Android/공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` 진단·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌) 100% 통과 (**11 suites / 95 tests**) + `tests/test_bottle_cutout.py` (**19 tests**) & `tests/test_instagram_review_importer.py` (**7 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
 - [x] `npm run build` TypeScript/Vite 에러 및 경고 없이 완료, PWA 서비스워커(`dist/sw.js`) 정상 생성
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)

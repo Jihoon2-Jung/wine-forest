@@ -342,10 +342,13 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
     expect(createdBackups.some((b) => b.deviceLabel === 'Other Device Newer')).toBe(true);
   });
 
-  it('closes only top-most BottomSheet on Escape and safely unlocks body scroll on nested unmount (H2)', () => {
+  it('closes only top-most BottomSheet on Escape and safely unlocks html/body scroll on nested unmount (H2)', () => {
     const onCloseBottom = vi.fn();
     const onCloseTop = vi.fn();
+    document.documentElement.style.overflow = '';
+    document.documentElement.style.overscrollBehavior = '';
     document.body.style.overflow = '';
+    document.body.style.overscrollBehavior = '';
 
     const { rerender } = render(
       <>
@@ -358,7 +361,10 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
       </>,
     );
 
+    expect(document.documentElement.style.overflow).toBe('hidden');
+    expect(document.documentElement.style.overscrollBehavior).toBe('none');
     expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.overscrollBehavior).toBe('none');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onCloseTop).toHaveBeenCalledTimes(1);
     expect(onCloseBottom).not.toHaveBeenCalled();
@@ -374,9 +380,10 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
         </BottomSheet>
       </>,
     );
+    expect(document.documentElement.style.overflow).toBe('hidden');
     expect(document.body.style.overflow).toBe('hidden');
 
-    // Now close top sheet -> scroll must be completely restored
+    // Now close top sheet -> html & body scroll must be completely restored
     rerender(
       <>
         <BottomSheet open={false} title="하단 시트" onClose={onCloseBottom}>
@@ -387,7 +394,10 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
         </BottomSheet>
       </>,
     );
+    expect(document.documentElement.style.overflow).toBe('');
+    expect(document.documentElement.style.overscrollBehavior).toBe('');
     expect(document.body.style.overflow).toBe('');
+    expect(document.body.style.overscrollBehavior).toBe('');
   });
 
   it('resets WineDetailSheet edit form when wineId changes so Wine A draft never overwrites Wine B (C7)', () => {
@@ -580,5 +590,64 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
     } finally {
       useWineStore.setState({ syncNow: origSyncNow, conflict: null, hasUnsyncedChanges: false });
     }
+  });
+
+  it('prevents background touch scroll chaining in BottomSheet on backdrop, short body, and scroll boundaries', () => {
+    const { container } = render(
+      <BottomSheet open title="와인 카드" onClose={vi.fn()}>
+        <div data-testid="sheet-content">카드 내용</div>
+      </BottomSheet>,
+    );
+
+    const dialog = screen.getByRole('dialog');
+    const backdrop = dialog.firstElementChild as HTMLElement;
+    const content = screen.getByTestId('sheet-content');
+    const scrollBody = content.parentElement as HTMLElement;
+    expect(scrollBody.className).toContain('overscroll-contain');
+    expect(backdrop.className).toContain('touch-none');
+
+    const dispatchTouch = (el: Element, type: 'touchstart' | 'touchmove', clientY: number) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true }) as unknown as TouchEvent;
+      Object.defineProperty(ev, 'touches', {
+        value: [{ clientX: 120, clientY }],
+      });
+      el.dispatchEvent(ev);
+      return ev;
+    };
+
+    // 1) Backdrop 드래그는 배경 스크롤 차단 (preventDefault)
+    dispatchTouch(backdrop, 'touchstart', 300);
+    const backdropMove = dispatchTouch(backdrop, 'touchmove', 240);
+    expect(backdropMove.defaultPrevented).toBe(true);
+
+    // 2) 내용이 짧아 스크롤 여유가 없는 카드 본문 드래그도 차단
+    Object.defineProperty(scrollBody, 'clientHeight', { value: 400, configurable: true });
+    Object.defineProperty(scrollBody, 'scrollHeight', { value: 300, configurable: true });
+    Object.defineProperty(scrollBody, 'scrollTop', { value: 0, writable: true, configurable: true });
+    dispatchTouch(content, 'touchstart', 300);
+    const shortBodyMove = dispatchTouch(content, 'touchmove', 240);
+    expect(shortBodyMove.defaultPrevented).toBe(true);
+
+    // 3) 본문이 길어 스크롤 가능한 경우: 내부 스크롤은 허용, 맨 위/맨 아래 경계 초과는 차단
+    scrollBody.style.overflowY = 'auto';
+    Object.defineProperty(scrollBody, 'scrollHeight', { value: 800, configurable: true });
+    scrollBody.scrollTop = 100;
+    dispatchTouch(content, 'touchstart', 300);
+    const innerMoveUp = dispatchTouch(content, 'touchmove', 240);
+    expect(innerMoveUp.defaultPrevented).toBe(false);
+
+    // 맨 위(scrollTop=0)에서 아래로 더 당기면 차단
+    scrollBody.scrollTop = 0;
+    dispatchTouch(content, 'touchstart', 300);
+    const topOverscroll = dispatchTouch(content, 'touchmove', 360);
+    expect(topOverscroll.defaultPrevented).toBe(true);
+
+    // 맨 아래(scrollTop=400, clientHeight=400, scrollHeight=800)에서 위로 더 당기면 차단
+    scrollBody.scrollTop = 400;
+    dispatchTouch(content, 'touchstart', 300);
+    const bottomOverscroll = dispatchTouch(content, 'touchmove', 240);
+    expect(bottomOverscroll.defaultPrevented).toBe(true);
+
+    expect(container).toBeTruthy();
   });
 });
