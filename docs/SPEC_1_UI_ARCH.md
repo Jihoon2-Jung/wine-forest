@@ -119,6 +119,7 @@
   4. **이력** (`History` 아이콘 — `/history`)
   5. **통계** (`BarChart3` 아이콘 — `/stats`)
 * **확인 다이얼로그 & 모달 스택 규칙:** 모든 확인 프롬프트는 iOS `WKWebView` 안전성을 위해 네이티브 `window.confirm` 대신 공용 React `<ConfirmDialog />`(`BottomSheet` 기반)를 사용합니다. 중첩 바텀시트·`PhotoLightbox`는 공용 `registerModalLayer()` 스택으로 최상위 `dismissible` 레이어만 Escape를 처리하며 참조 카운트 기반 스크롤 잠금과 Safe-Area(`env(safe-area-inset-*)`)를 준수합니다.
+* **전체화면 사진 뷰어 (`PhotoLightbox`):** 라벨 사진 및 시음 사진 클릭 시 표시되는 전체화면 뷰어는 WebView 줌 잠금을 유지한 채 컴포넌트 레벨에서 **두 손가락 핀치 확대/축소(`1x ~ 4x`, 핀치 중심점 기준)**, **확대 상태 한 손가락 드래그 이동(경계 클램핑)**, **더블탭 `1x ↔ 2.5x` 토글/원래 크기 복귀** 및 데스크톱 마우스 휠·드래그·더블클릭을 지원합니다. 우상단 `X` 버튼은 줌 영역과 분리되어 항상 고정되며, 확대(`> 1x`) 상태에서는 배경 단탭 닫기를 차단해 오조작을 방지합니다.
 
 ### 3.2 탭 1: 와인 목록 & 검색 (`InventoryPage` — 기본 첫 화면)
 1. **검색 + 상세 필터 2줄 압축 (`FilterBar`):**
