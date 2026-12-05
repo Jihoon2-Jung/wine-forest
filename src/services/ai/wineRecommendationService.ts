@@ -259,6 +259,21 @@ function normalizeNetworkError(err: unknown): Error {
   return new Error('네트워크 요청에 실패했습니다.');
 }
 
+function buildNativeTimeoutOptions(
+  connectTimeoutMs: number,
+  readTimeoutMs: number,
+): { connectTimeout?: number; readTimeout: number } {
+  // Capacitor 8 iOS HttpRequestHandler.swift는 (connectTimeout ?? readTimeout)을 단일 URLRequest 타임아웃으로
+  // 사용하므로 iOS에서 connectTimeout을 넘기면 readTimeout(예: 25초)이 8초로 절단됨 → iOS는 readTimeout만 전달
+  if (Capacitor.getPlatform() === 'ios') {
+    return { readTimeout: Math.max(connectTimeoutMs, readTimeoutMs) };
+  }
+  return {
+    connectTimeout: connectTimeoutMs,
+    readTimeout: readTimeoutMs,
+  };
+}
+
 async function requestGeminiJson(params: {
   method: 'GET' | 'POST';
   url: string;
@@ -277,21 +292,20 @@ async function requestGeminiJson(params: {
   }
 
   if (native) {
+    const timeouts = buildNativeTimeoutOptions(params.connectTimeoutMs, params.readTimeoutMs);
     try {
       const res =
         params.method === 'GET'
           ? await CapacitorHttp.get({
               url: params.url,
               headers,
-              connectTimeout: params.connectTimeoutMs,
-              readTimeout: params.readTimeoutMs,
+              ...timeouts,
             })
           : await CapacitorHttp.post({
               url: params.url,
               headers,
               data: params.body ?? {},
-              connectTimeout: params.connectTimeoutMs,
-              readTimeout: params.readTimeoutMs,
+              ...timeouts,
             });
 
       if (params.signal?.aborted) {
@@ -660,8 +674,7 @@ export async function searchWineLabelImages(
       url,
       headers,
       data: bodyObj,
-      connectTimeout: 10_000,
-      readTimeout: 12_000,
+      ...buildNativeTimeoutOptions(10_000, 12_000),
     });
     status = res.status;
     data = typeof res.data === 'string' ? JSON.parse(res.data) : (res.data ?? {});
@@ -751,8 +764,7 @@ export async function downloadCandidateImageBlob(
         const res = await CapacitorHttp.get({
           url,
           responseType: 'blob',
-          connectTimeout: 10_000,
-          readTimeout: 12_000,
+          ...buildNativeTimeoutOptions(10_000, 12_000),
         });
         if (res.status < 200 || res.status >= 300) continue;
         const contentType = getHeaderCaseInsensitive(res.headers, 'content-type')

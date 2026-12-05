@@ -879,6 +879,97 @@ class InstagramReviewImporterTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_same_day_zero_diff_prompt_inclusion_and_split_brain_sync(self) -> None:
+        """H16 + 당일(0일) 매칭 누락 회귀: 당일 포스트가 AI 프롬프트에 포함되고, AI 적용·UI 보류 상태가 일치한다."""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            db = _make_sample_db()
+            db_path = tmp / "wine_db.json"
+            work_dir = tmp / "work"
+            db_path.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
+
+            # 1) 당일(0일 차) 포스트가 candidates=[]여도 relevant 범위 프롬프트에 포함되어야 함
+            consumed_idx = iri.build_consumed_tasting_index(db)
+            same_day_session = {
+                "schemaVersion": 1,
+                "posts": [
+                    {
+                        "postKey": "post_same_day",
+                        "account": "sample",
+                        "category": "wine",
+                        "postedDate": "2026-04-30",
+                        "headerEventDate": "2026-04-30",
+                        "caption": "20260430 오늘의 와인 마고 최고",
+                        "mediaPaths": [],
+                        "needsAiReview": False,
+                        "entries": [
+                            {
+                                "entryId": "post_same_day__e1",
+                                "entryIndex": 1,
+                                "wineName": "오늘의 와인",
+                                "vintage": "",
+                                "candidates": [],
+                                "selectedTastingId": None,
+                                "decision": "pending",
+                            }
+                        ],
+                    }
+                ],
+                "wineReviews": {},
+            }
+            prompt_res = iri.export_ai_prompt_batches(
+                same_day_session,
+                consumed_idx,
+                out_dir=work_dir / "prompts",
+                scope="relevant",
+            )
+            prompt_txt = Path(prompt_res["files"][0]).read_text(encoding="utf-8")
+            self.assertIn("post_same_day", prompt_txt)
+
+            # 2) AI JSON 적용 결과가 신규 와인리스트 UI(build_wine_list_index)에서 즉시 approved로 보여야 함
+            ai_json = json.dumps(
+                {
+                    "matches": [
+                        {
+                            "tastingId": "t_margaux_1",
+                            "postKey": "post_same_day",
+                            "wineName": "Chateau Margaux",
+                            "vintage": "2019",
+                            "rating": 4.5,
+                            "tastingNote": "AI가 추출한 마고 후기",
+                        }
+                    ]
+                },
+                ensure_ascii=False,
+            )
+            pipe = iri.InstagramReviewPipeline(insta_dirs=[tmp], db_path=db_path, work_dir=work_dir)
+            pipe.session["posts"] = same_day_session["posts"]
+            pipe._rebuild_indexes()
+            pipe.apply_ai_text(ai_json)
+
+            wl_after_ai = iri.build_wine_list_index(db, pipe.session, work_dir=work_dir)
+            margaux_ui = next(w for w in wl_after_ai if w["wineId"] == "w_margaux_2019")
+            self.assertEqual(margaux_ui["reviewState"]["status"], "approved")
+            self.assertEqual(margaux_ui["reviewState"]["tastingNote"], "AI가 추출한 마고 후기")
+            self.assertEqual(margaux_ui["reviewState"]["matchedPostKey"], "post_same_day")
+
+            # 3) 와인리스트 UI에서 hold(보류)로 되돌리면 내보내기 DB에 과거 AI 승인이 절대 유출되지 않아야 함
+            pipe.update_wine_review("w_margaux_2019", {"status": "hold"})
+            with self.assertRaises(ValueError):
+                iri.build_merged_wine_db(db, pipe.session)
+
+            # 다른 와인(샤블리)만 승인해 내보내기를 실행해도 보류 처리한 마고에는 과거 AI 후기가 절대 병합되지 않음
+            pipe.update_wine_review(
+                "w_chablis_2022",
+                {"status": "approved", "rating": 4.0, "tastingNote": "샤블리 정상 확정 후기"},
+            )
+            merged, summary = iri.build_merged_wine_db(db, pipe.session)
+            self.assertEqual(summary["updatedTastings"], 1)
+            t_map = {t["id"]: t for t in merged["tastings"]}
+            self.assertNotIn("tastingNote", t_map["t_margaux_1"])
+            self.assertNotIn("rating", t_map["t_margaux_1"])
+            self.assertEqual(t_map["t_chablis_1"]["tastingNote"], "샤블리 정상 확정 후기")
+
 
 if __name__ == "__main__":
     unittest.main()

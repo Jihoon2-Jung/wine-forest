@@ -127,16 +127,16 @@ export class NativeGoogleAuthAdapter implements AuthAdapter {
       this.clearSessionState();
       return new AuthRequiredError('Google Drive 접근 권한(drive.file)이 필요합니다. 다시 로그인해 주세요.');
     }
+    if (mode === 'silent' && this.isTransientNetworkError(combined)) {
+      // 오프라인/일시 네트워크 단절 시 SESSION_EXPIRED 래핑 여부와 무관하게 세션을 보존하고 온라인 복구 시 자동 갱신 유지
+      this.invalidateToken();
+      return new Error(rawMsg || '네트워크 연결이 불안정해 토큰을 갱신할 수 없습니다.');
+    }
     if (combined.includes('SESSION_EXPIRED')) {
       this.clearSessionState();
       return new AuthRequiredError('구글 인증 세션이 만료되었습니다. 다시 로그인해 주세요.');
     }
     if (mode === 'silent') {
-      // 오프라인/일시 네트워크 단절 시 세션을 영구 삭제하지 않고 네트워크 오류로 전달해 온라인 복구 시 자동 갱신 유지
-      if (this.isTransientNetworkError(combined)) {
-        this.invalidateToken();
-        return new Error(rawMsg || '네트워크 연결이 불안정해 토큰을 갱신할 수 없습니다.');
-      }
       this.clearSessionState();
       return new AuthRequiredError(rawMsg || '구글 인증 세션이 만료되었습니다. 다시 로그인해 주세요.');
     }

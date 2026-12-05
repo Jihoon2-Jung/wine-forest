@@ -41,6 +41,26 @@ public class GoogleDriveAuthPlugin: CAPPlugin, CAPBridgedPlugin {
         return user.grantedScopes?.contains(driveScope) == true
     }
 
+    private func isTransientNetworkError(_ error: Error) -> Bool {
+        var current: NSError? = error as NSError
+        while let nsErr = current {
+            if nsErr.domain == NSURLErrorDomain {
+                return true
+            }
+            let msg = nsErr.localizedDescription.uppercased()
+            if msg.contains("OFFLINE") ||
+                msg.contains("INTERNET") ||
+                msg.contains("NETWORK") ||
+                msg.contains("TIMED OUT") ||
+                msg.contains("TIMEOUT") ||
+                msg.contains("CONNECTION") {
+                return true
+            }
+            current = nsErr.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return false
+    }
+
     private func sessionPayload(for user: GIDGoogleUser) -> [String: Any] {
         let expiresSeconds = user.accessToken.expirationDate?.timeIntervalSince1970
             ?? (Date().timeIntervalSince1970 + 3600)
@@ -153,6 +173,10 @@ public class GoogleDriveAuthPlugin: CAPPlugin, CAPBridgedPlugin {
 
                 user.refreshTokensIfNeeded { refreshedUser, error in
                     if let error = error {
+                        if self.isTransientNetworkError(error) {
+                            call.reject("NETWORK_ERROR: \(error.localizedDescription)", "NETWORK_ERROR")
+                            return
+                        }
                         call.reject("SESSION_EXPIRED: \(error.localizedDescription)", "SESSION_EXPIRED")
                         return
                     }
@@ -171,6 +195,10 @@ public class GoogleDriveAuthPlugin: CAPPlugin, CAPBridgedPlugin {
 
             GIDSignIn.sharedInstance.restorePreviousSignIn { user, error in
                 if let error = error {
+                    if self.isTransientNetworkError(error) {
+                        call.reject("NETWORK_ERROR: \(error.localizedDescription)", "NETWORK_ERROR")
+                        return
+                    }
                     call.reject("SESSION_EXPIRED: \(error.localizedDescription)", "SESSION_EXPIRED")
                     return
                 }

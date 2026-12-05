@@ -1425,6 +1425,94 @@ class BottleCutoutUnitTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_resume_batch_preserves_previous_batch_and_prefilter_only_keeps_existing_session(self) -> None:
+        """H15 회귀: 2배치 --resume 시 1배치 사진·ID·누끼 파일 보존 + --prefilter-only 시 기존 session.json 보호."""
+        import unittest.mock
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            photos_dir = tmp / "photos"
+            photos_dir.mkdir()
+            work_dir = tmp / "work"
+            db_path = tmp / "wine_db.json"
+            db_path.write_text(json.dumps(_make_sample_db(), ensure_ascii=False), encoding="utf-8")
+
+            for fname in ("01_margaux.png", "02_krug.png"):
+                rgba = Image.new("RGBA", (300, 460), (0, 0, 0, 0))
+                draw = ImageDraw.Draw(rgba)
+                draw.rectangle([90, 40, 210, 430], fill=(24, 52, 34, 255))
+                rgba.save(photos_dir / fname, format="PNG")
+
+            def fake_ocr(paths: list[Path]) -> dict[str, bct.OcrResult]:
+                out = {}
+                for p in paths:
+                    txt = "Chateau Margaux 2019" if "p001" in p.name else "Krug Grande Cuvee Brut"
+                    out[str(p)] = bct.summarize_ocr_lines(
+                        [{"text": t, "confidence": 0.94} for t in txt.split()],
+                        engine="mock_ocr",
+                    )
+                return out
+
+            fake_det = bct.BottleDetector(enabled=False)
+            fake_seg = bct.RembgSegmenter(remove_fn=_mock_remove_bg)
+            fake_local_ocr = bct.LocalOcrDispatcher(backend_fn=fake_ocr)
+
+            # 배치 1 실행 (1장 처리 -> p001)
+            pipe1 = bct.CutoutPipeline(
+                photos_path=photos_dir,
+                db_path=db_path,
+                work_dir=work_dir,
+                detector=fake_det,
+                segmenter=fake_seg,
+                local_ocr=fake_local_ocr,
+                ocr_mode="local",
+                batch_size=1,
+                batch_index=1,
+            )
+            sess1 = pipe1.run_all()
+            self.assertEqual(len(sess1["photos"]), 1)
+            self.assertEqual(sess1["photos"][0]["photoId"], "p001")
+            p1_cutouts = sorted((work_dir / "cutouts").glob("p001_*.webp"))
+            self.assertGreaterEqual(len(p1_cutouts), 1)
+            p1_cutout_bytes_before = p1_cutouts[0].read_bytes()
+
+            # 배치 2 실행 (--resume 세션 로드 후 2번째 사진 처리 -> p002 부여, p001 보존)
+            pipe2 = bct.CutoutPipeline(
+                photos_path=photos_dir,
+                db_path=db_path,
+                work_dir=work_dir,
+                detector=fake_det,
+                segmenter=fake_seg,
+                local_ocr=fake_local_ocr,
+                ocr_mode="local",
+                batch_size=1,
+                batch_index=2,
+            )
+            pipe2.load_session(pipe1.session_path)
+            sess2 = pipe2.run_all()
+            self.assertEqual(len(sess2["photos"]), 2)
+            self.assertEqual([ph["photoId"] for ph in sess2["photos"]], ["p001", "p002"])
+            self.assertEqual(p1_cutouts[0].read_bytes(), p1_cutout_bytes_before)
+
+            # --prefilter-only 재실행 시 기존 session.json의 2장 사진이 빈 배열로 덮어써지지 않아야 함
+            with unittest.mock.patch.object(bct, "BottleDetector", return_value=fake_det), unittest.mock.patch.object(
+                bct, "RembgSegmenter", return_value=fake_seg
+            ):
+                bct.main(
+                    [
+                        "--photos",
+                        str(photos_dir),
+                        "--db",
+                        str(db_path),
+                        "--work-dir",
+                        str(work_dir),
+                        "--prefilter-only",
+                    ]
+                )
+            reloaded = json.loads((work_dir / "session.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(reloaded["photos"]), 2)
+            self.assertEqual([ph["photoId"] for ph in reloaded["photos"]], ["p001", "p002"])
+
 
 if __name__ == "__main__":
     unittest.main()

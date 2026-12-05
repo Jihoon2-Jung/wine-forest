@@ -12,6 +12,10 @@ export interface BackupSnapshot {
   sizeBytes?: number;
 }
 
+export interface SaveDbOptions {
+  forceOverwrite?: boolean;
+}
+
 export interface StorageAdapter {
   ensureWorkspace(): Promise<{
     rootFolderId: string;
@@ -25,6 +29,7 @@ export interface StorageAdapter {
     fileId: string | null,
     data: WineDatabase,
     expectedModifiedTime: string | null,
+    options?: SaveDbOptions,
   ): Promise<{ fileId: string; modifiedTime: string }>;
   createBackup(data: WineDatabase, fileName: string): Promise<BackupSnapshot>;
   listBackups(): Promise<BackupSnapshot[]>;

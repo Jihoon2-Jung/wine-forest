@@ -13,7 +13,10 @@ import {
 import { calculatePurchaseVsConsumptionTrend } from '@/services/analytics/statsCalculator';
 import { dataUrlToBlob } from '@/services/media/imageProcessor';
 import { SyncEngine } from '@/services/storage/syncEngine';
-import type { BackupSnapshot, StorageAdapter } from '@/services/storage/types';
+import { __setAuthAdapterForTesting } from '@/services/auth/googleAuth';
+import { NativeGoogleAuthAdapter } from '@/services/auth/nativeGoogleAuthAdapter';
+import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
+import { FileNotFoundError, type BackupSnapshot, type StorageAdapter } from '@/services/storage/types';
 import { createDemoDatabase } from '@/services/storage/defaultTemplates';
 
 const localCacheMocks = vi.hoisted(() => ({
@@ -649,5 +652,148 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
     expect(bottomOverscroll.defaultPrevented).toBe(true);
 
     expect(container).toBeTruthy();
+  });
+
+  it('prevents microtask self-conflict across back-to-back mutations when lastSyncedModifiedTime is populated (H3)', async () => {
+    const demo = createDemoDatabase();
+    demo.metadata.lastBackupAt = new Date().toISOString();
+    const b1 = demo.bottles.find((b) => b.status === 'IN_STOCK')!;
+    const b2 = demo.bottles.find((b) => b.status === 'IN_STOCK' && b.id !== b1.id)!;
+    const locA = demo.locations[0].id;
+    const locB = demo.locations[1].id;
+
+    // 먼저 1회 저장해 localOnlyAdapter.lastSavedModifiedTime과 store.lastSyncedModifiedTime을 실제 T0로 동기화
+    useWineStore.setState({
+      db: demo,
+      storageMode: 'local_test',
+      fileId: 'local-test-wine-db',
+      lastSyncedModifiedTime: null,
+      conflict: null,
+      syncStatus: 'synced',
+    });
+    await useWineStore.getState().moveBottle(b1.id, locB);
+    const syncedT0 = useWineStore.getState().lastSyncedModifiedTime;
+    expect(syncedT0).toBeTruthy();
+
+    // T0가 채워진 상태에서 2건 동시 호출 시에도 자가 ConflictError가 발생하지 않아야 함
+    await Promise.all([
+      useWineStore.getState().moveBottle(b1.id, locA),
+      useWineStore.getState().moveBottle(b2.id, locB),
+    ]);
+
+    const after = useWineStore.getState();
+    expect(after.conflict).toBeNull();
+    expect(after.syncStatus).toBe('synced');
+    expect(after.db!.bottles.find((b) => b.id === b1.id)?.locationId).toBe(locA);
+    expect(after.db!.bottles.find((b) => b.id === b2.id)?.locationId).toBe(locB);
+  });
+
+  it('clears previous account DB and caches on account switch so Account A data is never uploaded to Account B Drive (C2)', async () => {
+    const accountADb = createDemoDatabase();
+    const nativeAdapter = new NativeGoogleAuthAdapter({
+      signIn: vi.fn(async () => ({
+        signedIn: true,
+        accessToken: 'account-b-token',
+        expiresAt: Date.now() + 3_600_000,
+        email: 'account-b@gmail.com',
+      })),
+      restoreSession: vi.fn(async () => ({ signedIn: false })),
+      getAccessToken: vi.fn(async () => ({
+        signedIn: true,
+        accessToken: 'account-b-token',
+        expiresAt: Date.now() + 3_600_000,
+        email: 'account-b@gmail.com',
+      })),
+      signOut: vi.fn(async () => undefined),
+    });
+    __setAuthAdapterForTesting(nativeAdapter);
+
+    const findSpy = vi.spyOn(GoogleDriveAdapter.prototype, 'findDbFile').mockResolvedValue(null);
+    const saveSpy = vi.spyOn(GoogleDriveAdapter.prototype, 'saveDb');
+
+    useWineStore.setState({
+      db: accountADb,
+      storageMode: 'google_drive',
+      googleConnected: true,
+      authUserEmail: 'account-a@gmail.com',
+      fileId: 'account-a-file-id',
+      lastSyncedModifiedTime: '2026-12-01T00:00:00.000Z',
+      hasUnsyncedChanges: true,
+      conflict: null,
+      syncStatus: 'auth_required',
+    });
+
+    try {
+      await useWineStore.getState().reauthenticateAndSync();
+
+      expect(findSpy).toHaveBeenCalledTimes(1);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(localCacheMocks.clearCachedState).toHaveBeenCalled();
+      expect(localCacheMocks.clearAllLocalBackups).toHaveBeenCalled();
+      expect(localCacheMocks.clearAllCachedPhotos).toHaveBeenCalled();
+      const after = useWineStore.getState();
+      expect(after.authUserEmail).toBe('account-b@gmail.com');
+      expect(after.db).toBeNull();
+      expect(after.fileId).toBeNull();
+      expect(after.hasUnsyncedChanges).toBe(false);
+    } finally {
+      __setAuthAdapterForTesting(null);
+      findSpy.mockRestore();
+      saveSpy.mockRestore();
+    }
+  });
+
+  it('unlocks ConflictModal when remote wine_db.json is deleted (FileNotFoundError) during pull_remote or force_overwrite (H5)', async () => {
+    const demo = createDemoDatabase();
+    const loadSpy = vi
+      .spyOn(GoogleDriveAdapter.prototype, 'loadDb')
+      .mockRejectedValue(new FileNotFoundError('deleted-file-id'));
+    const findSpy = vi.spyOn(GoogleDriveAdapter.prototype, 'findDbFile').mockResolvedValue(null);
+
+    useWineStore.setState({
+      db: demo,
+      storageMode: 'google_drive',
+      fileId: 'deleted-file-id',
+      lastSyncedModifiedTime: '2026-12-01T00:00:00.000Z',
+      conflict: {
+        fileId: 'deleted-file-id',
+        expectedModifiedTime: '2026-12-01T00:00:00.000Z',
+        remoteModifiedTime: '2026-12-01T01:00:00.000Z',
+      },
+      syncStatus: 'conflict',
+    });
+
+    try {
+      // 1) pull_remote 시 원격 파일이 삭제되어 있으면 충돌 모달 해제 및 로컬 데이터 보존
+      await useWineStore.getState().resolveConflict('pull_remote');
+      expect(useWineStore.getState().conflict).toBeNull();
+      expect(useWineStore.getState().fileId).toBeNull();
+      expect(useWineStore.getState().db).toBeTruthy();
+
+      // 2) force_overwrite 시 원격 파일이 삭제되어 있으면 fileId=null로 안전 재생성 후 충돌 해제
+      const saveSpy = vi
+        .spyOn(GoogleDriveAdapter.prototype, 'saveDb')
+        .mockRejectedValueOnce(new FileNotFoundError('deleted-file-id'))
+        .mockResolvedValueOnce({
+          fileId: 'recreated-file-id',
+          modifiedTime: '2026-12-01T02:00:00.000Z',
+        });
+      useWineStore.setState({
+        conflict: {
+          fileId: 'deleted-file-id',
+          expectedModifiedTime: '2026-12-01T00:00:00.000Z',
+          remoteModifiedTime: '2026-12-01T01:00:00.000Z',
+        },
+        syncStatus: 'conflict',
+      });
+      await useWineStore.getState().resolveConflict('force_overwrite');
+      expect(useWineStore.getState().conflict).toBeNull();
+      expect(useWineStore.getState().fileId).toBe('recreated-file-id');
+      expect(useWineStore.getState().syncStatus).toBe('synced');
+      saveSpy.mockRestore();
+    } finally {
+      loadSpy.mockRestore();
+      findSpy.mockRestore();
+    }
   });
 });

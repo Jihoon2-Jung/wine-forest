@@ -9,6 +9,7 @@ export interface CachedAppState {
   lastSyncedModifiedTime: string | null;
   hasUnsyncedChanges: boolean;
   storageMode: StorageMode;
+  authUserEmail?: string | null;
   updatedAt: string;
 }
 

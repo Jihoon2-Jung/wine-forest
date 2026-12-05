@@ -2697,15 +2697,52 @@ class CutoutPipeline:
                 flush=True,
             )
 
-        existing_by_path = {ph.get("sourcePath"): ph for ph in self.session.get("photos", [])}
+        existing_photos: List[Dict[str, Any]] = list(self.session.get("photos", []))
+        existing_by_path = {ph.get("sourcePath"): ph for ph in existing_photos}
+        selected_resolved_set = {item["resolved"] for item in selected_items}
+        preserved_outside_slice = [
+            ph for ph in existing_photos if ph.get("sourcePath") not in selected_resolved_set
+        ]
 
         new_photos: List[Dict[str, Any]] = []
-        used_ids: set[str] = set()
+        used_ids: set[str] = {
+            str(ph.get("photoId")) for ph in existing_photos if ph.get("photoId")
+        }
+        max_existing_seq = 0
+        for pid in used_ids:
+            m = re.fullmatch(r"p(\d+)", pid)
+            if m:
+                max_existing_seq = max(max_existing_seq, int(m.group(1)))
+        next_seq = max_existing_seq + 1
         newly_processed = 0
 
+        def _build_full_photos_snapshot(processed_slice: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+            seen_paths: set[str] = set()
+            merged: List[Dict[str, Any]] = []
+            # 1) 현재 배치 슬라이스 바깥의 기존 사진(예: 이전 배치 완료분) 보존
+            for ph in preserved_outside_slice:
+                sp = str(ph.get("sourcePath") or "")
+                if sp and sp not in seen_paths:
+                    seen_paths.add(sp)
+                    merged.append(ph)
+            # 2) 현재 배치에서 처리/유지 완료된 사진
+            for ph in processed_slice:
+                sp = str(ph.get("sourcePath") or "")
+                if sp and sp not in seen_paths:
+                    seen_paths.add(sp)
+                    merged.append(ph)
+            # 3) Ctrl+C 조기 중단 시 현재 슬라이스 후반부에 이미 존재하던 처리 결과도 유실 없이 보존
+            for item in selected_items:
+                sp = str(item["resolved"])
+                if sp not in seen_paths and sp in existing_by_path:
+                    seen_paths.add(sp)
+                    merged.append(existing_by_path[sp])
+            return merged
+
         def _flush_checkpoint(photos_snapshot: List[Dict[str, Any]]) -> None:
+            full_photos = _build_full_photos_snapshot(photos_snapshot)
             with self._lock:
-                self.session["photos"] = photos_snapshot
+                self.session["photos"] = full_photos
                 self.session["prefilterSummary"] = prefilter_summary
                 self.session["batchInfo"] = batch_info
                 self.session["skippedPhotos"] = skipped_photos
@@ -2713,7 +2750,7 @@ class CutoutPipeline:
             self.save_session()
 
         try:
-            for idx, item in enumerate(selected_items):
+            for item in selected_items:
                 p: Path = item["path"]
                 resolved = item["resolved"]
                 if resolved in existing_by_path:
@@ -2722,11 +2759,11 @@ class CutoutPipeline:
                     new_photos.append(existing_rec)
                     continue
 
-                seq = idx + 1
-                photo_id = f"p{seq:03d}"
+                photo_id = f"p{next_seq:03d}"
                 while photo_id in used_ids:
-                    seq += 1
-                    photo_id = f"p{seq:03d}"
+                    next_seq += 1
+                    photo_id = f"p{next_seq:03d}"
+                next_seq += 1
                 used_ids.add(photo_id)
 
                 print(f"[처리] ({len(new_photos) + 1}/{len(selected_items)}) {p.name}", flush=True)
@@ -6155,6 +6192,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     )
 
     if args.prefilter_only:
+        # 기존 session.json이 있으면 먼저 로드해 이전 승인/보틀 데이터를 덮어쓰지 않고 보존
+        existing_session_path = (
+            resume_path
+            if (resume_path is not None and resume_path.exists())
+            else (pipeline.session_path if pipeline.session_path.exists() else None)
+        )
+        if existing_session_path is not None:
+            pipeline.load_session(existing_session_path)
         kept_items, summary, skipped_items = pipeline.run_prefilter()
         pipeline.session["prefilterSummary"] = summary
         pipeline.session["skippedPhotos"] = skipped_items

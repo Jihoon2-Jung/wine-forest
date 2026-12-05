@@ -309,8 +309,8 @@ Phase 1 단독 스크립트 검증 후 앱 내부 사진 업로드 흐름(`src/s
 
 ### 6.2 Phase 1 완료 검증 기준 (Definition of Done)
 
-- [x] `scripts/.venv_cutout/bin/python -m unittest -v tests/test_bottle_cutout.py` 전체 19개 단위·통합 테스트 통과 (합성 다병 분할, 앞줄 주피사체/YOLO/밸리 필터, 불량 실루엣 `>= 1.6` & 0줄 OCR 자동 폐기, `--auto-match-only`, 인접 엣지 억제, `350×500` RGBA WebP, 고유 와인명 검증 포함 불어·한글 퍼지 매칭, 서버 측 와인별 베스트 1장 선정·중복 제거, `approved_labels.json` 스키마 v1, `/api/boxes`·0개 박스 `/api/recut`·`/api/bulk-approve`·`/api/select-representative`·`--serve-only`, 확장형 누끼 풀 & `<50점` 보충 타겟 산출, 탭 4 역방향 추천/전체 갤러리/`Cmd+V` WebP 업로드/1단계 수동누끼 왕복/`--unlabeled-first`·`*_unlabeled.json` 내보내기 포함, 실시간 `mac_vision_ocr.swift` OCR, 사전 선별 YOLO/선명도/dHash 중복 제거 및 캐시, 배치 슬라이싱·기존 라벨 제외 포함).
-- [x] `npm run typecheck`, `npm run test` (9 suites / 69 tests), `npm run build` 기존 웹 테스트·빌드 무영향(`0` 회귀).
+- [x] `scripts/.venv_cutout/bin/python -m unittest -v tests/test_bottle_cutout.py` 전체 20개 단위·통합 테스트 통과 (합성 다병 분할, 앞줄 주피사체/YOLO/밸리 필터, 불량 실루엣 `>= 1.6` & 0줄 OCR 자동 폐기, `--auto-match-only`, 인접 엣지 억제, `350×500` RGBA WebP, 고유 와인명 검증 포함 불어·한글 퍼지 매칭, 서버 측 와인별 베스트 1장 선정·중복 제거, `approved_labels.json` 스키마 v1, `/api/boxes`·0개 박스 `/api/recut`·`/api/bulk-approve`·`/api/select-representative`·`--serve-only`, 확장형 누끼 풀 & `<50점` 보충 타겟 산출, 탭 4 역방향 추천/전체 갤러리/`Cmd+V` WebP 업로드/1단계 수동누끼 왕복/`--unlabeled-first`·`*_unlabeled.json` 내보내기 포함, 실시간 `mac_vision_ocr.swift` OCR, 사전 선별 YOLO/선명도/dHash 중복 제거 및 캐시, 배치 슬라이싱·기존 라벨 제외, 2배치 이상 `--resume` 이전 배치/ID 보존 및 `--prefilter-only` 기존 세션 보호 포함).
+- [x] `npm run typecheck`, `npm run test` (11 suites / 103 tests), `npm run build` 기존 웹 테스트·빌드 무영향(`0` 회귀).
 - [ ] 실제 아이폰 다병 사진(2~6병) 샘플 입력 시 좌→우 순서로 `350×500` 투명 WebP(`data:image/webp;base64,...`) 생성 및 인접 병 침범 없음 확인 (`scripts/.venv_cutout` 설치 후 실사진 검수 단계에서 최종 확인).
 - [ ] 실사진으로 생성한 `approved_labels.json`을 앱 `[설정 → 승인된 라벨 일괄 적용]`에 업로드했을 때 Zod(`approvedLabelsBundleSchema`) 검증 통과 및 `WineThumbnail`에서 배경 그라디언트 위 투명 보틀 실렌더링 확인 (번들 스키마 계약 테스트는 완료).
 - [x] `git status -uall --short` 상 개인 와인 DB·사진·가상환경·API 키가 추적 대상에 포함되지 않음 확인.

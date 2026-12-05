@@ -213,4 +213,44 @@ describe('AuthAdapter — Web GIS Backward Compatibility & Native Silent Refresh
     await expect(adapter.ensureAccessToken()).rejects.toBeInstanceOf(AuthRequiredError);
     expect(adapter.hasValidToken()).toBe(false);
   });
+
+  it('preserves native session email on transient offline/network errors even if wrapped with SESSION_EXPIRED (H9)', async () => {
+    const now = 1_700_000_000_000;
+    const plugin = createMockPlugin({
+      restoreSession: vi.fn(async () => ({
+        signedIn: true,
+        accessToken: 'initial-tok',
+        expiresAt: now + 3_600_000,
+        email: 'ios-user@gmail.com',
+      })),
+      getAccessToken: vi
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('NETWORK_ERROR: The Internet connection appears to be offline.'), {
+            code: 'NETWORK_ERROR',
+          }),
+        )
+        .mockRejectedValueOnce(
+          Object.assign(new Error('SESSION_EXPIRED: NSURLErrorDomain Code=-1009 offline'), {
+            code: 'SESSION_EXPIRED',
+          }),
+        ),
+    });
+
+    const adapter = new NativeGoogleAuthAdapter(plugin, () => now);
+    await adapter.restoreSession();
+    expect(adapter.getUserEmail()).toBe('ios-user@gmail.com');
+
+    // 1) iOS Swift의 NETWORK_ERROR 거부 -> AuthRequiredError가 아니며 이메일 세션 유지
+    const err1 = await adapter.ensureAccessToken({ forceRefresh: true }).catch((e) => e);
+    expect(err1).toBeInstanceOf(Error);
+    expect(err1).not.toBeInstanceOf(AuthRequiredError);
+    expect(adapter.getUserEmail()).toBe('ios-user@gmail.com');
+
+    // 2) 구버전 빌드 등에서 SESSION_EXPIRED로 래핑된 NSURLError도 silent 갱신 시 세션 유지
+    const err2 = await adapter.ensureAccessToken({ forceRefresh: true }).catch((e) => e);
+    expect(err2).toBeInstanceOf(Error);
+    expect(err2).not.toBeInstanceOf(AuthRequiredError);
+    expect(adapter.getUserEmail()).toBe('ios-user@gmail.com');
+  });
 });

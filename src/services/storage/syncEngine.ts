@@ -1,6 +1,11 @@
 import type { WineDatabase } from '@/types/schema';
 import { formatBackupDateStamp, formatBackupDateTimeStamp } from '@/services/domain/wineHelpers';
-import { ConflictError, type BackupSnapshot, type StorageAdapter } from './types';
+import {
+  ConflictError,
+  FileNotFoundError,
+  type BackupSnapshot,
+  type StorageAdapter,
+} from './types';
 
 export const WEEKLY_BACKUP_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -28,6 +33,11 @@ export interface SavePolicyParams {
   expectedModifiedTime: string | null;
   forceOverwrite?: boolean;
   now?: Date;
+  /**
+   * Write Mutex가 다음 대기 작업으로 넘어가기 직전 동기 실행되는 커밋 훅
+   * (연속 편집 시 다음 작업이 이전 modifiedTime을 읽어 자가 충돌하는 microtask 경합 차단)
+   */
+  onSaved?: (result: SyncSaveResult) => void;
 }
 
 /**
@@ -61,15 +71,26 @@ export class SyncEngine {
 
       // 1. 강제 덮어쓰기 시 원격 파일을 충돌 백업 폴더에 먼저 대피
       let conflictBackupCreated: boolean | undefined;
-      if (params.forceOverwrite && params.fileId) {
-        conflictBackupCreated = false;
-        try {
-          const remote = await adapter.loadDb(params.fileId);
-          const conflictName = `wine_db_conflict_${formatBackupDateTimeStamp(now)}.json`;
-          await adapter.createBackup(remote.data, conflictName);
-          conflictBackupCreated = true;
-        } catch (err) {
-          console.warn('[SyncEngine] 강제 덮어쓰기 전 원격 대피 백업 실패:', err);
+      if (params.forceOverwrite) {
+        let backupTargetId = params.fileId;
+        if (!backupTargetId) {
+          try {
+            const existing = await adapter.findDbFile();
+            backupTargetId = existing?.fileId ?? null;
+          } catch {
+            backupTargetId = null;
+          }
+        }
+        if (backupTargetId) {
+          conflictBackupCreated = false;
+          try {
+            const remote = await adapter.loadDb(backupTargetId);
+            const conflictName = `wine_db_conflict_${formatBackupDateTimeStamp(now)}.json`;
+            await adapter.createBackup(remote.data, conflictName);
+            conflictBackupCreated = true;
+          } catch (err) {
+            console.warn('[SyncEngine] 강제 덮어쓰기 전 원격 대피 백업 실패:', err);
+          }
         }
       }
 
@@ -113,14 +134,18 @@ export class SyncEngine {
         }
       }
 
-      const saved = await adapter.saveDb(params.fileId, payloadToSave, expected);
-      return {
+      const saved = await adapter.saveDb(params.fileId, payloadToSave, expected, {
+        forceOverwrite: Boolean(params.forceOverwrite),
+      });
+      const result: SyncSaveResult = {
         fileId: saved.fileId,
         modifiedTime: saved.modifiedTime,
         savedData: payloadToSave,
         autoBackupCreated,
         conflictBackupCreated,
       };
+      params.onSaved?.(result);
+      return result;
     });
   }
 
@@ -144,15 +169,33 @@ export class SyncEngine {
 
       // 2) 원격에 더 최신 변경이 있다면 원격본을 우선 대피 백업하고, 실패/미존재 시 로컬 currentData 대피
       let snapshotToBackup: WineDatabase | null = params.currentData;
-      if (params.fileId) {
+      let targetFileId: string | null = params.fileId;
+      if (targetFileId) {
         try {
-          const remoteMod = await adapter.getFileModifiedTime(params.fileId);
+          const remoteMod = await adapter.getFileModifiedTime(targetFileId);
           if (remoteMod && (!params.expectedModifiedTime || remoteMod !== params.expectedModifiedTime)) {
-            const remote = await adapter.loadDb(params.fileId);
+            const remote = await adapter.loadDb(targetFileId);
             snapshotToBackup = remote.data;
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof FileNotFoundError) {
+            // 원격 wine_db.json이 휴지통 이동·삭제된 경우 재생성 경로로 전환
+            targetFileId = null;
+          }
           // 원격 조회 실패 시 로컬 currentData 대피로 폴백
+        }
+      } else {
+        try {
+          const found = await adapter.findDbFile();
+          if (found) {
+            targetFileId = found.fileId;
+            if (!params.expectedModifiedTime || found.modifiedTime !== params.expectedModifiedTime) {
+              const remote = await adapter.loadDb(found.fileId);
+              snapshotToBackup = remote.data;
+            }
+          }
+        } catch {
+          // 조회 실패 시 로컬 currentData 대피로 폴백
         }
       }
       if (snapshotToBackup) {
@@ -168,7 +211,17 @@ export class SyncEngine {
         },
       };
 
-      const saved = await adapter.saveDb(params.fileId, restored, null);
+      let saved: { fileId: string; modifiedTime: string };
+      try {
+        saved = await adapter.saveDb(targetFileId, restored, null, { forceOverwrite: true });
+      } catch (err) {
+        if (err instanceof FileNotFoundError && targetFileId) {
+          // 사전 조회 직후 원격 파일이 삭제된 경합 시에도 pre_restore 중복 없이 새 파일로 안전 복원
+          saved = await adapter.saveDb(null, restored, null, { forceOverwrite: true });
+        } else {
+          throw err;
+        }
+      }
       return {
         fileId: saved.fileId,
         modifiedTime: saved.modifiedTime,

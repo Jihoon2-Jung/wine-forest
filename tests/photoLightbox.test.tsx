@@ -233,4 +233,52 @@ describe('PhotoLightbox pinch zoom, pan, and double-tap', () => {
     fireEvent.click(stage);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('prevents ghost click-through onto underlying buttons when closing via 1x backdrop touch tap (H7)', () => {
+    vi.useFakeTimers();
+    const behindClick = vi.fn();
+    let isOpen = true;
+    const { rerender } = render(
+      <div>
+        <button type="button" onClick={behindClick}>
+          하위 삭제 버튼
+        </button>
+        <PhotoLightbox
+          fileId={isOpen ? 'label-ghost' : null}
+          alt="와인 고스트 테스트"
+          onClose={() => {
+            isOpen = false;
+          }}
+        />
+      </div>,
+    );
+
+    const stage = screen.getByTestId('photo-lightbox-stage');
+    const img = screen.getByRole('img', { name: '와인 고스트 테스트' });
+    mockStageAndImageLayout(stage, img);
+
+    dispatchTouch(stage, 'touchstart', [{ clientX: 15, clientY: 15 }]);
+    const endEvent = dispatchTouch(stage, 'touchend', [], [{ clientX: 15, clientY: 15 }]);
+    expect(endEvent.defaultPrevented).toBe(true);
+    expect(isOpen).toBe(false);
+
+    rerender(
+      <div>
+        <button type="button" onClick={behindClick}>
+          하위 삭제 버튼
+        </button>
+        <PhotoLightbox fileId={null} alt="와인 고스트 테스트" onClose={vi.fn()} />
+      </div>,
+    );
+
+    // touchend 직후 지연 합성 click이 뒤쪽 버튼에 도달해도 차단되어야 함
+    const behindBtn = screen.getByRole('button', { name: '하위 삭제 버튼' });
+    fireEvent.click(behindBtn);
+    expect(behindClick).not.toHaveBeenCalled();
+
+    // 사용자가 새로 터치하거나 가드 시간 이후 클릭하면 정상 동작
+    vi.advanceTimersByTime(500);
+    fireEvent.click(behindBtn);
+    expect(behindClick).toHaveBeenCalledTimes(1);
+  });
 });

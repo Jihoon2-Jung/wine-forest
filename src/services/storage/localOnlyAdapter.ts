@@ -13,6 +13,7 @@ import {
   ConflictError,
   type BackupSnapshot,
   type RemoteFileMeta,
+  type SaveDbOptions,
   type StorageAdapter,
 } from './types';
 
@@ -82,9 +83,11 @@ export class LocalOnlyAdapter implements StorageAdapter {
     _fileId: string | null,
     data: WineDatabase,
     expectedModifiedTime: string | null,
+    options?: SaveDbOptions,
   ): Promise<{ fileId: string; modifiedTime: string }> {
     const validated = parseWineDatabase(data);
     if (
+      !options?.forceOverwrite &&
       expectedModifiedTime !== null &&
       this.lastSavedModifiedTime !== null &&
       expectedModifiedTime !== this.lastSavedModifiedTime

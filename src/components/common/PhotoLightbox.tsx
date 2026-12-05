@@ -100,6 +100,32 @@ function getTouchMidpoint(t1: Touch, t2: Touch): { x: number; y: number } {
   };
 }
 
+/**
+ * 터치(touchend)로 라이트박스를 닫은 직후 WebView/모바일 브라우저가 지연 합성 click을
+ * 하위 시트 버튼(소비/삭제 등)으로 관통시키는 Ghost-Click을 차단
+ * - 새 touchstart가 시작되면 즉시 해제해 의도적인 연속 탭은 지연 없이 통과
+ */
+function suppressGhostClickAfterTouchClose(): void {
+  if (typeof window === 'undefined') return;
+  let timerId = 0;
+  const cleanup = () => {
+    window.removeEventListener('click', blockClick, true);
+    window.removeEventListener('touchstart', onNextTouchStart, true);
+    window.clearTimeout(timerId);
+  };
+  const blockClick = (ev: MouseEvent) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    cleanup();
+  };
+  const onNextTouchStart = () => {
+    cleanup();
+  };
+  timerId = window.setTimeout(cleanup, SYNTHETIC_CLICK_GUARD_MS);
+  window.addEventListener('click', blockClick, true);
+  window.addEventListener('touchstart', onNextTouchStart, true);
+}
+
 interface PhotoLightboxProps {
   fileId: string | null;
   alt?: string;
@@ -428,14 +454,17 @@ export function PhotoLightbox({ fileId, alt = '와인 사진', onClose }: PhotoL
           DOUBLE_TAP_MAX_DISTANCE_PX;
 
       if (isDoubleTap) {
+        e.preventDefault();
         lastTapRef.current = null;
         toggleDoubleTapZoom(changed.clientX, changed.clientY, startedOnImage);
         return;
       }
 
-      // 1x 상태에서 배경(사진 바깥) 단탭은 즉시 닫기
+      // 1x 상태에서 배경(사진 바깥) 단탭은 즉시 닫기 (touchend 합성 click 관통 차단)
       if (transformRef.current.scale <= MIN_SCALE + ZOOM_EPSILON && !startedOnImage) {
+        e.preventDefault();
         lastTapRef.current = null;
+        suppressGhostClickAfterTouchClose();
         latestOnCloseRef.current();
         return;
       }

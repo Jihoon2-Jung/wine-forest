@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockCap = vi.hoisted(() => ({
   isNative: false,
+  platform: 'android' as 'android' | 'ios',
   httpGet: vi.fn(),
   httpPost: vi.fn(),
 }));
@@ -10,7 +11,7 @@ const mockCap = vi.hoisted(() => ({
 vi.mock('@capacitor/core', () => ({
   Capacitor: {
     isNativePlatform: () => mockCap.isNative,
-    getPlatform: () => (mockCap.isNative ? 'android' : 'web'),
+    getPlatform: () => (mockCap.isNative ? mockCap.platform : 'web'),
   },
   CapacitorHttp: {
     get: (...args: unknown[]) => mockCap.httpGet(...args),
@@ -68,6 +69,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
   beforeEach(() => {
     clearAiConfig();
     mockCap.isNative = false;
+    mockCap.platform = 'android';
     mockCap.httpGet.mockReset();
     mockCap.httpPost.mockReset();
     vi.restoreAllMocks();
@@ -717,5 +719,50 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
       URL.createObjectURL = origCreate;
       URL.revokeObjectURL = origRevoke;
     }
+  });
+
+  it('omits connectTimeout on iOS CapacitorHttp so Gemini readTimeout (25s) is not truncated to 8s (H8)', async () => {
+    mockCap.isNative = true;
+    mockCap.platform = 'ios';
+    mockCap.httpPost.mockResolvedValue({
+      status: 200,
+      data: {
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    drinkingWindowStart: 2025,
+                    drinkingWindowEnd: 2035,
+                    reason: 'iOS 타임아웃 테스트',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    await recommendWineWithGemini(
+      { name: 'Chateau Margaux', vintage: '2018' },
+      { geminiApiKey: 'ios-key', geminiModel: 'gemini-3.8-flash', serperApiKey: '' },
+    );
+
+    expect(mockCap.httpPost).toHaveBeenCalledTimes(1);
+    const iosOpts = mockCap.httpPost.mock.calls[0][0] as Record<string, unknown>;
+    expect(iosOpts.connectTimeout).toBeUndefined();
+    expect(iosOpts.readTimeout).toBe(25_000);
+
+    // Android는 connectTimeout과 readTimeout을 모두 전달
+    mockCap.platform = 'android';
+    await recommendWineWithGemini(
+      { name: 'Chateau Margaux', vintage: '2018' },
+      { geminiApiKey: 'and-key', geminiModel: 'gemini-3.8-flash', serperApiKey: '' },
+    );
+    const androidOpts = mockCap.httpPost.mock.calls[1][0] as Record<string, unknown>;
+    expect(androidOpts.connectTimeout).toBe(8_000);
+    expect(androidOpts.readTimeout).toBe(25_000);
   });
 });

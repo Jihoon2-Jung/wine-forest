@@ -7,6 +7,7 @@ import {
   FileNotFoundError,
   type BackupSnapshot,
   type RemoteFileMeta,
+  type SaveDbOptions,
   type StorageAdapter,
 } from './types';
 
@@ -175,6 +176,22 @@ export class GoogleDriveAdapter implements StorageAdapter {
     this.workspacePromise = null;
   }
 
+  /**
+   * 현재 Drive 액세스 토큰의 Google 계정 이메일 조회 (추가 OAuth 스코프 없이 drive.file 스코프로 조회 가능)
+   * - 웹 GIS 환경에서 계정 전환 감지용 best-effort 조회이며 실패 시 null 반환
+   */
+  async getAccountEmail(): Promise<string | null> {
+    try {
+      const res = await this.fetchDrive(`${DRIVE_API_BASE}/about?fields=user(emailAddress)`);
+      const json = (await res.json()) as { user?: { emailAddress?: unknown } };
+      const email =
+        typeof json?.user?.emailAddress === 'string' ? json.user.emailAddress.trim() : '';
+      return email || null;
+    } catch {
+      return null;
+    }
+  }
+
   async findDbFile(): Promise<RemoteFileMeta | null> {
     const { rootFolderId } = await this.ensureWorkspace();
     const q = [
@@ -250,14 +267,19 @@ export class GoogleDriveAdapter implements StorageAdapter {
     fileId: string | null,
     data: WineDatabase,
     expectedModifiedTime: string | null,
+    options?: SaveDbOptions,
   ): Promise<{ fileId: string; modifiedTime: string }> {
     const validated = parseWineDatabase(data);
     const jsonString = JSON.stringify(validated, null, 2);
+    const forceOverwrite = Boolean(options?.forceOverwrite);
 
     if (fileId) {
       // 저장 직전 낙관적 잠금 충돌 검사 및 휴지통/삭제 여부 확인
       const remoteModifiedTime = await this.getFileModifiedTime(fileId);
-      if (expectedModifiedTime !== null && remoteModifiedTime !== expectedModifiedTime) {
+      if (
+        !forceOverwrite &&
+        (expectedModifiedTime === null || remoteModifiedTime !== expectedModifiedTime)
+      ) {
         throw new ConflictError(fileId, expectedModifiedTime, remoteModifiedTime);
       }
 
@@ -278,10 +300,13 @@ export class GoogleDriveAdapter implements StorageAdapter {
       return { fileId: updated.id, modifiedTime: updated.modifiedTime };
     }
 
-    // 최초 파일 생성 전 기존 파일 재확인(이전 생성 응답 유실 시 중복 wine_db.json 생성 방지)
+    // 최초 파일 생성 전 기존 파일 재확인(이전 생성 응답 유실 시 중복 wine_db.json 생성 방지 + 미동기화 무경고 덮어쓰기 차단)
     const existing = await this.findDbFile();
     if (existing) {
-      if (expectedModifiedTime !== null && existing.modifiedTime !== expectedModifiedTime) {
+      if (
+        !forceOverwrite &&
+        (expectedModifiedTime === null || existing.modifiedTime !== expectedModifiedTime)
+      ) {
         throw new ConflictError(existing.fileId, expectedModifiedTime, existing.modifiedTime);
       }
       const res = await this.fetchDrive(

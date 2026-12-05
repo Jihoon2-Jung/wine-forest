@@ -1126,10 +1126,14 @@ def build_wine_list_index(
     }
     ai_map = _ai_tid_to_post if _ai_tid_to_post is not None else _load_ai_match_postkey_map(work_dir)
     session_tid_to_post: Dict[str, Tuple[str, str]] = {}
+    session_approved_by_tid: Dict[str, Tuple[str, Dict[str, Any]]] = {}
     for p in session.get("posts", []):
         for e in p.get("entries", []):
             if e.get("decision") == "approved" and e.get("selectedTastingId"):
-                session_tid_to_post[str(e["selectedTastingId"])] = (str(p["postKey"]), str(e["entryId"]))
+                tid_key = str(e["selectedTastingId"])
+                pkey_str = str(p["postKey"])
+                session_tid_to_post[tid_key] = (pkey_str, str(e["entryId"]))
+                session_approved_by_tid[tid_key] = (pkey_str, e)
 
     wine_reviews = session.get("wineReviews") or {}
     posts = session.get("posts") or []
@@ -1197,6 +1201,34 @@ def build_wine_list_index(
                 "matchedEntryId": sess_pair[1] if sess_pair else None,
             }
 
+        session_approved_review: Optional[Dict[str, Any]] = None
+        if not isinstance(wine_reviews.get(wid), dict) and existing_review is None:
+            approved_pairs: List[Tuple[str, Dict[str, Any]]] = []
+            for hist_item in all_history:
+                pair = session_approved_by_tid.get(hist_item["tastingId"])
+                if pair is not None:
+                    approved_pairs.append(pair)
+            if approved_pairs:
+                approved_pairs.sort(
+                    key=lambda pair: (
+                        0 if pair[1].get("rating") is not None else 1,
+                        -len(str(pair[1].get("tastingNote") or "")),
+                        str(pair[1].get("eventDate") or ""),
+                    )
+                )
+                best_pk, best_ent = approved_pairs[0]
+                session_approved_review = {
+                    "status": "approved",
+                    "matchedPostKey": best_pk,
+                    "matchedEntryId": str(best_ent.get("entryId") or "") or None,
+                    "tastingNote": str(best_ent.get("tastingNote") or ""),
+                    "rating": best_ent.get("rating"),
+                    "companions": str(best_ent.get("companions") or ""),
+                    "occasion": str(best_ent.get("occasion") or ""),
+                    "eventDate": best_ent.get("eventDate"),
+                    "source": str(best_ent.get("source") or "ai_chat"),
+                }
+
         saved_wr = wine_reviews.get(wid)
         if isinstance(saved_wr, dict):
             matched_pk = saved_wr.get("matchedPostKey") or (existing_review.get("matchedPostKey") if existing_review else None)
@@ -1223,6 +1255,8 @@ def build_wine_list_index(
                 "eventDate": existing_review.get("eventDate"),
                 "source": "db_existing",
             }
+        elif session_approved_review is not None:
+            review_state = session_approved_review
         else:
             review_state = {
                 "status": "pending",
@@ -1498,8 +1532,8 @@ def export_ai_prompt_batches(
         has_candidate = any(bool(e.get("candidates")) for e in entries)
         post_date = post.get("headerEventDate") or post.get("postedDate")
         has_near_date = any(
-            (_days_between(post_date, rec.get("eventDate")) or 999) <= 21
-            for rec in consumed_index
+            (diff is not None and diff <= 21)
+            for diff in (_days_between(post_date, rec.get("eventDate")) for rec in consumed_index)
         )
         if scope == "relevant" and not (
             has_candidate or has_near_date or bool(post.get("needsAiReview")) or len(entries) >= 2
@@ -1884,6 +1918,36 @@ def apply_ai_response_json(
 
     dup_res = resolve_duplicate_tasting_assignments(session, consumed_index)
 
+    # AI 적용으로 확정된 posts[*].entries를 신규 와인리스트 UI(wineReviews)와 자동 동기화
+    wine_reviews = session.setdefault("wineReviews", {})
+    for post in session.get("posts", []):
+        pkey_str = str(post.get("postKey") or "")
+        for entry in post.get("entries", []):
+            if not entry.get("aiApplied") or entry.get("decision") != "approved":
+                continue
+            tid = str(entry.get("selectedTastingId") or "").strip()
+            matched_rec = valid_consumed_by_id.get(tid) if tid else None
+            if not matched_rec:
+                continue
+            wid = str(matched_rec.get("wineId") or "")
+            if not wid:
+                continue
+            existing_wr = wine_reviews.get(wid)
+            # 사용자가 와인리스트 UI에서 직접 수동 수정·보류·확정한 항목은 덮어쓰지 않음
+            if isinstance(existing_wr, dict) and existing_wr.get("source") == "manual":
+                continue
+            wine_reviews[wid] = {
+                "status": "approved",
+                "matchedPostKey": pkey_str or None,
+                "matchedEntryId": str(entry.get("entryId") or "") or None,
+                "tastingNote": str(entry.get("tastingNote") or ""),
+                "rating": entry.get("rating"),
+                "companions": str(entry.get("companions") or ""),
+                "occasion": str(entry.get("occasion") or ""),
+                "eventDate": entry.get("eventDate"),
+                "source": "ai_chat",
+            }
+
     return {
         "updatedPosts": updated_posts,
         "updatedEntries": updated_entries,
@@ -1957,6 +2021,10 @@ def build_merged_wine_db(
     skipped_unmatched = 0
     propagated_count = 0
 
+    bottle_to_wine = {str(b.get("id")): str(b.get("wineId") or "") for b in merged.get("bottles", [])}
+    wine_reviews = session.get("wineReviews") or {}
+    wine_reviews_dict: Dict[str, Dict[str, Any]] = wine_reviews if isinstance(wine_reviews, dict) else {}
+
     for post in session.get("posts", []):
         if post.get("category") != "wine":
             continue
@@ -1970,6 +2038,14 @@ def build_merged_wine_db(
             t_rec = tasting_by_id[tid]
             if t_rec.get("type") != "CONSUMED":
                 continue
+
+            # 와인리스트 UI(wineReviews)에서 명시적으로 보류/미결 처리하거나 수동 덮어쓰기한 와인은
+            # 과거 posts[*].entries 승인분이 유출되지 않도록 wineReviews를 권위 소스로 존중
+            wid_for_t = bottle_to_wine.get(str(t_rec.get("bottleId") or ""))
+            wr_override = wine_reviews_dict.get(wid_for_t) if wid_for_t else None
+            if isinstance(wr_override, dict):
+                if wr_override.get("status") != "approved" or wr_override.get("source") == "manual":
+                    continue
 
             changed = False
             note = str(entry.get("tastingNote") or "").strip()
@@ -2002,17 +2078,19 @@ def build_merged_wine_db(
             if changed:
                 updated_tids.add(tid)
 
-    bottle_to_wine = {str(b.get("id")): str(b.get("wineId") or "") for b in merged.get("bottles", [])}
-    wine_reviews = session.get("wineReviews") or {}
-    if isinstance(wine_reviews, dict) and wine_reviews:
+    if wine_reviews_dict:
         tastings_by_wine: Dict[str, List[Dict[str, Any]]] = {}
         for t_rec in merged.get("tastings", []):
             wid = bottle_to_wine.get(str(t_rec.get("bottleId") or ""))
             if wid:
                 tastings_by_wine.setdefault(wid, []).append(t_rec)
 
-        for wid, wr in wine_reviews.items():
+        for wid, wr in wine_reviews_dict.items():
             if not isinstance(wr, dict) or wr.get("status") != "approved":
+                continue
+            # AI 자동 미러(source == "ai_chat")는 상단 posts[*].entries 루프에서 개별 tastingId 기준으로
+            # 이미 정확히 반영되었으므로(propagate_same_wine 설정 존중) 여기서 중복 덮어쓰기하지 않음
+            if wr.get("source") == "ai_chat":
                 continue
             target_tastings = tastings_by_wine.get(str(wid), [])
             if not target_tastings:
@@ -2324,6 +2402,30 @@ class InstagramReviewPipeline:
         cur["source"] = str(patch.get("source") or "manual")
 
         wine_reviews[wine_id] = cur
+
+        # posts[*].entries 상태 이원화 방지: 해당 와인의 기존 approved 엔트리도 UI 상태(hold/pending)와 동기화
+        wine_tids = {
+            str(r.get("tastingId"))
+            for r in self.consumed_index
+            if str(r.get("wineId") or "") == wine_id
+        }
+        if wine_tids:
+            new_status = cur.get("status") or "pending"
+            for post in self.session.get("posts", []):
+                for entry in post.get("entries", []):
+                    if str(entry.get("selectedTastingId") or "") not in wine_tids:
+                        continue
+                    if new_status in ("pending", "hold") and entry.get("decision") == "approved":
+                        entry["decision"] = new_status
+                    elif (
+                        new_status == "approved"
+                        and cur.get("matchedEntryId")
+                        and entry.get("entryId") == cur.get("matchedEntryId")
+                    ):
+                        entry["decision"] = "approved"
+                        entry["tastingNote"] = cur.get("tastingNote") or ""
+                        entry["rating"] = cur.get("rating")
+
         self.save_session()
         updated_items = build_wine_list_index(
             self.orig_db,

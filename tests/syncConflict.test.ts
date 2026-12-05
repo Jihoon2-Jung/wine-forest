@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WineDatabase } from '@/types/schema';
+import { __setAuthAdapterForTesting } from '@/services/auth/googleAuth';
+import { WebGisAuthAdapter } from '@/services/auth/webGisAuthAdapter';
 import { createDemoDatabase } from '@/services/storage/defaultTemplates';
+import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
 import { SyncEngine, shouldTriggerWeeklyBackup } from '@/services/storage/syncEngine';
 import {
   ConflictError,
+  FileNotFoundError,
   type BackupSnapshot,
   type RemoteFileMeta,
   type StorageAdapter,
@@ -166,5 +170,79 @@ describe('SyncEngine — Optimistic Locking, Weekly Backup & Safe Restore', () =
     });
 
     expect(adapter.getBackups().some((b) => b.name.startsWith('wine_db_pre_restore_'))).toBe(true);
+  });
+
+  it('recovers restoreBackupSafely cleanly when remote wine_db.json was deleted (FileNotFoundError) without duplicating pre_restore backup', async () => {
+    const db = createDemoDatabase();
+    const adapter = createMockAdapter(db, '2026-11-24T00:00:00.000Z');
+    const oldSnap = await adapter.createBackup(db, 'wine_db_backup_20261101.json');
+
+    vi.mocked(adapter.getFileModifiedTime).mockRejectedValueOnce(new FileNotFoundError('file-1'));
+    const origSaveImpl = vi.mocked(adapter.saveDb).getMockImplementation()!;
+    vi.mocked(adapter.saveDb).mockImplementation(async (fileId, data, expected, opts) => {
+      if (fileId === 'file-1') {
+        throw new FileNotFoundError('file-1');
+      }
+      return origSaveImpl(fileId, data, expected, opts);
+    });
+
+    const engine = new SyncEngine();
+    const res = await engine.restoreBackupSafely(adapter, {
+      currentData: db,
+      backupFileId: oldSnap.fileId,
+      fileId: 'file-1',
+      now: new Date('2026-11-24T12:00:00.000Z'),
+    });
+
+    expect(res.fileId).toBe('file-1');
+    const preRestoreBackups = adapter
+      .getBackups()
+      .filter((b) => b.name.startsWith('wine_db_pre_restore_'));
+    expect(preRestoreBackups).toHaveLength(1);
+    expect(adapter.saveDb).toHaveBeenCalledWith(null, expect.anything(), null, {
+      forceOverwrite: true,
+    });
+  });
+
+  describe('GoogleDriveAdapter.saveDb — Unsynced Overwrite Protection (C1)', () => {
+    afterEach(() => {
+      __setAuthAdapterForTesting(null);
+      vi.restoreAllMocks();
+    });
+
+    it('throws ConflictError instead of silently overwriting existing wine_db.json when fileId and expectedModifiedTime are null', async () => {
+      const webAdapter = new WebGisAuthAdapter(() => 1_700_000_000_000);
+      vi.spyOn(webAdapter, 'ensureAccessToken').mockResolvedValue('mock-token');
+      __setAuthAdapterForTesting(webAdapter);
+
+      const drive = new GoogleDriveAdapter();
+      vi.spyOn(drive, 'findDbFile').mockResolvedValue({
+        fileId: 'existing-remote-id',
+        modifiedTime: '2026-12-01T10:00:00.000Z',
+      });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+      const db = createDemoDatabase();
+      await expect(drive.saveDb(null, db, null)).rejects.toMatchObject({
+        name: 'ConflictError',
+        fileId: 'existing-remote-id',
+        expectedModifiedTime: null,
+        remoteModifiedTime: '2026-12-01T10:00:00.000Z',
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      // Explicit forceOverwrite: true allows overwriting existing file
+      fetchSpy.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: 'existing-remote-id', modifiedTime: '2026-12-01T10:05:00.000Z' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+      const saved = await drive.saveDb(null, db, null, { forceOverwrite: true });
+      expect(saved).toEqual({
+        fileId: 'existing-remote-id',
+        modifiedTime: '2026-12-01T10:05:00.000Z',
+      });
+    });
   });
 });

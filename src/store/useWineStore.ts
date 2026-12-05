@@ -358,6 +358,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     lastSyncedModifiedTime: string | null;
     hasUnsyncedChanges: boolean;
     storageMode: StorageMode;
+    authUserEmail: string | null;
   }>): Promise<boolean> => {
     const state = get();
     try {
@@ -373,12 +374,24 @@ export const useWineStore = create<WineStoreState>((set, get) => {
             ? override.hasUnsyncedChanges
             : state.hasUnsyncedChanges,
         storageMode: override?.storageMode !== undefined ? override.storageMode : state.storageMode,
+        authUserEmail:
+          override?.authUserEmail !== undefined ? override.authUserEmail : state.authUserEmail,
       });
       return true;
     } catch (err) {
       console.warn('[JH Wine Forest] IndexedDB 로컬 캐시 저장 실패:', err);
       return false;
     }
+  };
+
+  const resolveConnectedAuthEmail = async (): Promise<string | null> => {
+    const direct = getAuthUserEmail()?.trim();
+    if (direct) return direct;
+    if (!isNativeAuth()) {
+      const driveEmail = await googleDriveAdapter.getAccountEmail();
+      if (driveEmail) return driveEmail;
+    }
+    return null;
   };
 
   const syncNativeAuthStateIfNeeded = () => {
@@ -531,7 +544,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     const adapter = getAdapter(modeAtCall);
     let flushRev = mutationRevision;
 
-    const executeSave = async (forceRecreate = false) => {
+    const executeSave = (forceRecreate = false) => {
       return syncEngine.saveWithPolicy(adapter, () => {
         const latest = get();
         if (!latest.db) return null;
@@ -540,6 +553,14 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           fileId: forceRecreate ? null : latest.fileId,
           data: latest.db,
           expectedModifiedTime: forceRecreate ? null : latest.lastSyncedModifiedTime,
+          onSaved: (saved) => {
+            // Write Mutex 해제 전에 fileId·lastSyncedModifiedTime을 즉시 갱신해 연속 편집 자가 충돌 차단
+            if (get().storageMode !== modeAtCall || !get().db) return;
+            set({
+              fileId: saved.fileId,
+              lastSyncedModifiedTime: saved.modifiedTime,
+            });
+          },
         };
       });
     };
@@ -707,6 +728,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         lastSyncedModifiedTime: validDb ? cached.lastSyncedModifiedTime : null,
         hasUnsyncedChanges: validDb ? cached.hasUnsyncedChanges : false,
         storageMode: mode,
+        authUserEmail: validDb ? (cached.authUserEmail ?? null) : null,
         syncStatus: validDb ? initialSyncStatus : 'offline_cache',
         isHydrated: true,
       });
@@ -762,6 +784,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
       try {
         googleDriveAdapter.resetWorkspaceCache();
+        const connectedEmail = await resolveConnectedAuthEmail();
+        if (connectedEmail) {
+          set({ authUserEmail: connectedEmail });
+        }
         await googleDriveAdapter.ensureWorkspace();
         const found = await googleDriveAdapter.findDbFile();
         if (found) {
@@ -857,11 +883,12 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
       try {
         await requestAccessToken();
+        googleDriveAdapter.resetWorkspaceCache();
+        const resolvedEmail = await resolveConnectedAuthEmail();
         set({
           authRevision: get().authRevision + 1,
-          authUserEmail: getAuthUserEmail(),
+          authUserEmail: resolvedEmail,
         });
-        googleDriveAdapter.resetWorkspaceCache();
         const currentDb = get().db;
         const found = await googleDriveAdapter.findDbFile();
         if (found) {
@@ -1064,26 +1091,48 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       try {
         await requestAccessToken();
         googleDriveAdapter.resetWorkspaceCache();
-        const nextEmail = getAuthUserEmail();
-        const accountSwitched = Boolean(prevEmail && nextEmail && prevEmail !== nextEmail);
-
-        set({
-          googleConnected: true,
-          authUserEmail: nextEmail,
-          authRevision: get().authRevision + 1,
-          syncError: null,
-          ...(accountSwitched
-            ? { fileId: null, lastSyncedModifiedTime: null, hasUnsyncedChanges: false, conflict: null }
-            : {}),
-        });
+        const nextEmail = await resolveConnectedAuthEmail();
+        const accountSwitched = Boolean(
+          prevEmail &&
+            nextEmail &&
+            prevEmail.trim().toLowerCase() !== nextEmail.trim().toLowerCase(),
+        );
 
         if (accountSwitched) {
+          mutationRevision += 1;
+          lastRemoteSyncCheckAt = 0;
+          await clearCachedState();
+          await clearAllLocalBackups();
+          await clearAllPhotoCaches();
+          set({
+            db: null,
+            googleConnected: true,
+            authUserEmail: nextEmail,
+            authRevision: get().authRevision + 1,
+            syncError: null,
+            fileId: null,
+            lastSyncedModifiedTime: null,
+            hasUnsyncedChanges: false,
+            conflict: null,
+            modeSwitchConflict: null,
+            backups: [],
+          });
           get().showToast(
-            `Google 계정이 변경되어(${nextEmail}) 해당 계정의 Drive 데이터를 다시 불러옵니다.`,
+            `Google 계정이 변경되어(${nextEmail}) 기존 로컬 캐시를 비우고 해당 계정의 Drive 데이터를 불러옵니다.`,
             'info',
           );
           await get().syncNow();
           return;
+        }
+
+        set({
+          googleConnected: true,
+          authUserEmail: nextEmail ?? prevEmail,
+          authRevision: get().authRevision + 1,
+          syncError: null,
+        });
+        if (nextEmail && nextEmail !== prevEmail && get().db) {
+          await persistLocalCache({ authUserEmail: nextEmail });
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : '구글 재인증에 실패했습니다.';
@@ -1236,11 +1285,41 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       if (strategy === 'pull_remote') {
         set({ syncStatus: 'syncing' });
         try {
-          const loaded = await adapter.loadDb(state.conflict.fileId);
+          let targetFileId = state.conflict.fileId;
+          let loaded: { data: WineDatabase; modifiedTime: string };
+          try {
+            loaded = await adapter.loadDb(targetFileId);
+          } catch (loadErr) {
+            if (loadErr instanceof FileNotFoundError) {
+              const refound = await adapter.findDbFile();
+              if (!refound) {
+                set({
+                  fileId: null,
+                  lastSyncedModifiedTime: null,
+                  syncStatus: 'offline_cache',
+                  conflict: null,
+                  syncError: null,
+                });
+                await persistLocalCache({
+                  fileId: null,
+                  lastSyncedModifiedTime: null,
+                });
+                get().showToast(
+                  '원격 wine_db.json이 삭제되어 충돌을 해제했습니다. 로컬 데이터를 유지합니다.',
+                  'warning',
+                );
+                return;
+              }
+              targetFileId = refound.fileId;
+              loaded = await adapter.loadDb(targetFileId);
+            } else {
+              throw loadErr;
+            }
+          }
           mutationRevision += 1;
           set({
             db: loaded.data,
-            fileId: state.conflict.fileId,
+            fileId: targetFileId,
             lastSyncedModifiedTime: loaded.modifiedTime,
             hasUnsyncedChanges: false,
             syncStatus: 'synced',
@@ -1248,7 +1327,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           });
           await persistLocalCache({
             data: loaded.data,
-            fileId: state.conflict.fileId,
+            fileId: targetFileId,
             lastSyncedModifiedTime: loaded.modifiedTime,
             hasUnsyncedChanges: false,
           });
@@ -1269,12 +1348,26 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       if (strategy === 'force_overwrite' && state.db) {
         set({ syncStatus: 'syncing' });
         try {
-          const result = await syncEngine.saveWithPolicy(adapter, {
-            fileId: state.conflict.fileId,
-            data: state.db,
-            expectedModifiedTime: state.lastSyncedModifiedTime,
-            forceOverwrite: true,
-          });
+          let result;
+          try {
+            result = await syncEngine.saveWithPolicy(adapter, {
+              fileId: state.conflict.fileId,
+              data: state.db,
+              expectedModifiedTime: state.lastSyncedModifiedTime,
+              forceOverwrite: true,
+            });
+          } catch (overwriteErr) {
+            if (overwriteErr instanceof FileNotFoundError) {
+              result = await syncEngine.saveWithPolicy(adapter, {
+                fileId: null,
+                data: state.db,
+                expectedModifiedTime: null,
+                forceOverwrite: true,
+              });
+            } else {
+              throw overwriteErr;
+            }
+          }
           set({
             db: result.savedData,
             fileId: result.fileId,
