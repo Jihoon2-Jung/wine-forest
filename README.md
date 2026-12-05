@@ -57,7 +57,7 @@ npm run preview
 
 기존 백업 또는 마이그레이션으로 준비한 `wine_db.json`(Schema v1)이 있는 경우 앱 내부에서 바로 임포트할 수 있습니다.
 
-> ⚠️ **Public 저장소 보안 주의:** 개인 와인 데이터(`*.xlsx`, `wine_db*.json`, `migration_review*.md`, `*.local.json`)는 `.gitignore`에 차단되어 있으며, 초기 1회용 엑셀 마이그레이션 스크립트는 이관 완료 후 Public 저장소 보안 유지를 위해 프로젝트 밖 개인 백업 폴더로 분리 보관했습니다.
+> ⚠️ **Public 저장소 보안 주의:** 개인 와인 데이터(`*.xlsx`, `wine_db*.json`, `dw_checkpoint*.json`, `dw_review_report*.csv`, `migration_review*.md`, `*.local.json`)는 `.gitignore`에 차단되어 있으며, 실제 개인 와인 DB(`../wine_db/`) 및 일회용 엑셀 마이그레이션 스크립트는 Public 저장소 보안 유지를 위해 프로젝트 밖 폴더로 분리 보관했습니다. (음용 적기 일괄 재산출 도구인 `scripts/update_drinking_windows.py`도 기본 입출력 경로가 외부 `../wine_db/`로 격리되어 있습니다.)
 
 1. 웹앱을 열고 **Google 로그인 → `[📂 기존 wine_db.json 가져오기]`** (또는 설정 화면의 **JSON 파일로 덮어쓰기**)를 눌러 업로드합니다.
    - ⚠️ **주의:** 최소 권한(`drive.file`) 보안 정책상 Google Drive 웹에서 직접 `JH_Wine_Forest/wine_db.json`을 업로드하면 앱이 해당 파일을 인식할 수 없습니다. 반드시 **앱 내부 Import 버튼**을 사용해 주세요.

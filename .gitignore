@@ -35,6 +35,10 @@ venv/
 *.xls
 *migrate_excel*
 wine_db*.json
+dw_checkpoint*.json
+dw_review_report*.csv
+wine_db/
+local_data/
 migration_review*.md
 approved_labels*.json
 label_review*.html

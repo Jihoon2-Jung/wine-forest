@@ -98,3 +98,9 @@
 ### 4.2 잔여 백로그 및 유지 확정 트레이드오프
 - **전수 감사 Part A (확실한 버그 46건):** **미해결 0건 (100% 반영·검증 완료 ✅)**
 - **⚖️ 유지 확정 트레이드오프 (Part B 14건, 의도된 설계 유지):** Drive 클라이언트 낙관적 락, Web GIS 1시간 지연 재인증, Public 저장소 내 Client ID & 비서명 IPA 배포, 단일 `wine_db.json` 전체 저장, `rating` `0..100` v1 하위호환, 사진 즉시 삭제 정책, 세션 `memoryObjectUrls` 풀, Capacitor 2단계 리사이징(OOM 방지), 프라이버시 2-A 정책, 도메인 단순화 규칙, 서버리스 `file://` CORS 제약 등.
+
+---
+
+## 5. 스크립트 정리 및 외부 데이터 격리 동기화 (`2026-12-05`)
+- `../wine_db/update_drinking_windows.py`를 `scripts/update_drinking_windows.py`로 통합하고, Public 저장소 내 개인 데이터 유입을 차단하기 위해 기본 `--input`/`--output`/`--checkpoint`/`--report` 경로를 프로젝트 외부(`../wine_db/`)로 고정했습니다.
+- `.gitignore`에 `dw_checkpoint*.json`, `dw_review_report*.csv`, `wine_db/`, `local_data/` 차단 규칙을 추가해 개인 와인 데이터 파일의 실수 커밋을 이중 차단했습니다.

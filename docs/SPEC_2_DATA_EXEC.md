@@ -213,6 +213,7 @@ wine-forest/
 │   ├── label_review_tool.py        # Phase 2-3B 기존 와인 라벨 일괄 검색 · 사용자 컨펌 HTML 생성기
 │   ├── bottle_cutout_tool.py       # 다중 와인 보틀 누끼 분할 · 하이브리드 1-B OCR · 127.0.0.1 4-탭 리뷰 서버
 │   ├── instagram_review_importer.py # 인스타그램 와인 후기·별점 오프라인 파서 · 외부 AI 프롬프트 생성기 · 로컬 검수 서버
+│   ├── update_drinking_windows.py  # Gemini + Google Search Grounding 기반 전체 와인 음용 적기 일괄 재산출 스크립트 (외부 ../wine_db 격리)
 │   ├── mac_vision_ocr.swift        # macOS VNRecognizeTextRequest 배치 OCR CLI 헬퍼
 │   └── requirements_cutout.txt     # 보틀 누끼 도구 전용 가상환경(rembg, onnxruntime, Pillow, numpy, scipy, pillow-heif)
 ├── src/
