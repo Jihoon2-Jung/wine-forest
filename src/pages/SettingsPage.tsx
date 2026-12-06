@@ -10,6 +10,7 @@ import {
   History,
   Images,
   KeyRound,
+  MapPin,
   RefreshCw,
   RotateCcw,
   Save,
@@ -18,13 +19,16 @@ import {
   Upload,
   UploadCloud,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   parseApprovedLabelsBundle,
   parseWineDatabase,
   type ApprovedLabelsBundle,
 } from '@/types/validation';
-import { buildWineLabelGroupKey } from '@/services/domain/wineHelpers';
+import {
+  buildWineLabelGroupKey,
+  resolveDefaultIntakeLocationId,
+} from '@/services/domain/wineHelpers';
 import { isGoogleAuthConfigured, isNativeAuth, isTokenValid } from '@/services/auth/googleAuth';
 import { useWineStore } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
@@ -55,6 +59,7 @@ export function SettingsPage() {
   const exportLocalJson = useWineStore((s) => s.exportLocalJson);
   const importJsonDatabase = useWineStore((s) => s.importJsonDatabase);
   const importApprovedLabelsBundle = useWineStore((s) => s.importApprovedLabelsBundle);
+  const updateDefaultIntakeLocation = useWineStore((s) => s.updateDefaultIntakeLocation);
   const updateTrackingSinceDate = useWineStore((s) => s.updateTrackingSinceDate);
   const autoFillMissingDrinkingWindows = useWineStore((s) => s.autoFillMissingDrinkingWindows);
   const disconnectAndResetLocal = useWineStore((s) => s.disconnectAndResetLocal);
@@ -62,6 +67,21 @@ export function SettingsPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const labelsBundleInputRef = useRef<HTMLInputElement>(null);
+  const sortedLocations = useMemo(
+    () => (db ? [...db.locations].sort((a, b) => a.sortOrder - b.sortOrder) : []),
+    [db],
+  );
+  const effectiveDefaultLocationId = useMemo(
+    () => resolveDefaultIntakeLocationId(sortedLocations, db?.metadata.defaultIntakeLocationId),
+    [sortedLocations, db?.metadata.defaultIntakeLocationId],
+  );
+  const [selectedDefaultLocationId, setSelectedDefaultLocationId] = useState(
+    effectiveDefaultLocationId,
+  );
+  const [defaultLocationExpanded, setDefaultLocationExpanded] = useState(false);
+  const [backupExpanded, setBackupExpanded] = useState(false);
+  const [jsonExpanded, setJsonExpanded] = useState(false);
+  const [drinkingWindowExpanded, setDrinkingWindowExpanded] = useState(false);
   const [trackingDate, setTrackingDate] = useState(db?.metadata.trackingSinceDate ?? '2023-02-18');
   const [trackingDateExpanded, setTrackingDateExpanded] = useState(false);
   const [recalcAll, setRecalcAll] = useState(false);
@@ -85,6 +105,10 @@ export function SettingsPage() {
       setTrackingDate(dbTrackingSinceDate);
     }
   }, [dbTrackingSinceDate]);
+
+  useEffect(() => {
+    setSelectedDefaultLocationId(effectiveDefaultLocationId);
+  }, [effectiveDefaultLocationId]);
 
   useEffect(() => {
     void fetchBackups();
@@ -319,137 +343,255 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 2. 주간 자동 백업 & 스냅샷 복원 */}
-      <section className="space-y-3.5 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* 2. 와인 입고 기본 보관 위치 (기본 접힘) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setDefaultLocationExpanded((v) => !v)}
+          aria-expanded={defaultLocationExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-              <History className="h-4 w-4 text-forest" />
-              <span>백업 스냅샷 관리 (7일 자동 + 수동)</span>
+              <MapPin className="h-4 w-4 text-forest" />
+              <span>와인 입고 기본 보관 위치</span>
             </h3>
-            <p className="mt-0.5 text-xs text-secondary tabular-nums">
-              마지막 백업:{' '}
-              {db.metadata.lastBackupAt
-                ? new Date(db.metadata.lastBackupAt).toLocaleString('ko-KR')
-                : '아직 생성되지 않음'}
-            </p>
+            <span className="rounded-full bg-forest/10 px-2 py-0.5 text-[10px] font-bold text-forest">
+              {effectiveDefaultLocationId
+                ? (sortedLocations.find((l) => l.id === effectiveDefaultLocationId)?.displayName ??
+                  '거실')
+                : '미지정'}
+            </span>
           </div>
+          {defaultLocationExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
 
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => void runAction(fetchBackups)}
-              className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-secondary hover:text-primary disabled:opacity-50"
-            >
-              새로고침
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => void runAction(createManualBackup)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>지금 수동 백업</span>
-            </button>
-          </div>
-        </div>
-
-        {isLoadingBackups ? (
-          <div className="py-6 text-center text-xs text-secondary">백업 목록을 불러오는 중...</div>
-        ) : storageMode === 'google_drive' && !tokenActive && !nativeAutoRefreshReady ? (
-          <div className="flex flex-col items-center gap-2.5 rounded-xl border border-status-warn/35 bg-status-warn/10 px-4 py-5 text-center">
-            <p className="text-xs font-semibold text-primary">
-              구글 재인증 후 드라이브 백업 목록을 불러올 수 있습니다.
+        {defaultLocationExpanded && (
+          <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+            <p className="text-xs text-secondary">
+              와인 입고 화면을 열 때 기본으로 선택되는 보관 위치입니다. 별도 지정하지 않으면{' '}
+              <strong className="text-primary">거실</strong>이 기본값으로 적용됩니다.
             </p>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() =>
-                void runAction(async () => {
-                  await reauthenticateAndSync();
-                  await fetchBackups();
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              <span>구글 재인증 후 백업 조회</span>
-            </button>
-          </div>
-        ) : backups.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-subtle py-6 text-center text-xs text-secondary">
-            저장된 백업 스냅샷이 없습니다.
-          </div>
-        ) : (
-          <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-            {backups.map((b) => (
-              <div
-                key={b.fileId}
-                className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs"
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="와인 입고 기본 보관 위치"
+                value={selectedDefaultLocationId}
+                onChange={(e) => setSelectedDefaultLocationId(e.target.value)}
+                className="min-w-[180px] flex-1 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary focus:border-forest focus:outline-none sm:flex-none"
               >
-                <div className="min-w-0">
-                  <div className="truncate font-bold text-primary">{b.name}</div>
-                  <div className="text-[11px] text-secondary tabular-nums">
-                    {b.createdTime ? new Date(b.createdTime).toLocaleString('ko-KR') : ''}
-                    {b.sizeBytes ? ` · ${(b.sizeBytes / 1024).toFixed(1)} KB` : ''}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleRestore(b.fileId, b.name)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-bold text-forest hover:border-forest"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>복원</span>
-                </button>
-              </div>
-            ))}
+                <option value="">미지정</option>
+                {Object.entries(
+                  sortedLocations.reduce<Record<string, typeof sortedLocations>>((acc, loc) => {
+                    if (!acc[loc.zone]) acc[loc.zone] = [];
+                    acc[loc.zone].push(loc);
+                    return acc;
+                  }, {}),
+                ).map(([zone, locs]) => (
+                  <optgroup key={zone} label={zone}>
+                    {locs.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.displayName}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={actionBusy || selectedDefaultLocationId === effectiveDefaultLocationId}
+                onClick={() =>
+                  void runAction(() =>
+                    updateDefaultIntakeLocation(
+                      selectedDefaultLocationId === '' ? null : selectedDefaultLocationId,
+                    ),
+                  )
+                }
+                className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                기본 위치 저장
+              </button>
+            </div>
           </div>
         )}
       </section>
 
-      {/* 3. 로컬 JSON 내보내기 / 가져오기 */}
-      <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <h3 className="text-sm font-bold text-primary">JSON 데이터 내보내기 / 가져오기</h3>
-        <p className="text-xs text-secondary">
-          기존 백업 <code>wine_db.json</code>을 불러오거나 현재 DB를 로컬 파일로 저장합니다.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={exportLocalJson}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest"
-          >
-            <Download className="h-3.5 w-3.5 text-forest" />
-            <span>로컬 JSON 내보내기</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-burgundy"
-          >
-            <Upload className="h-3.5 w-3.5 text-burgundy" />
-            <span>JSON 파일로 덮어쓰기 (Import)</span>
-          </button>
-          <button
-            type="button"
-            disabled={Boolean(bulkLabelProgress)}
-            onClick={() => labelsBundleInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest disabled:opacity-50"
-          >
-            <Images className="h-3.5 w-3.5 text-forest" />
-            <span>
-              {bulkLabelProgress
-                ? `라벨 업로드 중... (${bulkLabelProgress.current}/${bulkLabelProgress.total})`
-                : '승인된 라벨 일괄 적용 (approved_labels.json)'}
-            </span>
-          </button>
-        </div>
-        <p className="text-[11px] text-secondary">
-          PC에서 <code>scripts/label_review_tool.py</code>로 검수·승인한 <code>approved_labels.json</code>을 올리면 Google Drive(<code>photos/</code>)에 일괄 업로드됩니다.
-        </p>
+      {/* 3. 주간 자동 백업 & 스냅샷 복원 (기본 접힘) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setBackupExpanded((v) => !v)}
+          aria-expanded={backupExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
+            <History className="h-4 w-4 text-forest" />
+            <span>백업 스냅샷 관리 (7일 자동 + 수동)</span>
+          </h3>
+          {backupExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
+
+        {backupExpanded && (
+          <div className="mt-4 space-y-3.5 border-t border-subtle pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-secondary tabular-nums">
+                마지막 백업:{' '}
+                {db.metadata.lastBackupAt
+                  ? new Date(db.metadata.lastBackupAt).toLocaleString('ko-KR')
+                  : '아직 생성되지 않음'}
+              </p>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => void runAction(fetchBackups)}
+                  className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-secondary hover:text-primary disabled:opacity-50"
+                >
+                  새로고침
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => void runAction(createManualBackup)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>지금 수동 백업</span>
+                </button>
+              </div>
+            </div>
+
+            {isLoadingBackups ? (
+              <div className="py-6 text-center text-xs text-secondary">백업 목록을 불러오는 중...</div>
+            ) : storageMode === 'google_drive' && !tokenActive && !nativeAutoRefreshReady ? (
+              <div className="flex flex-col items-center gap-2.5 rounded-xl border border-status-warn/35 bg-status-warn/10 px-4 py-5 text-center">
+                <p className="text-xs font-semibold text-primary">
+                  구글 재인증 후 드라이브 백업 목록을 불러올 수 있습니다.
+                </p>
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await reauthenticateAndSync();
+                      await fetchBackups();
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>구글 재인증 후 백업 조회</span>
+                </button>
+              </div>
+            ) : backups.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-subtle py-6 text-center text-xs text-secondary">
+                저장된 백업 스냅샷이 없습니다.
+              </div>
+            ) : (
+              <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                {backups.map((b) => (
+                  <div
+                    key={b.fileId}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-bold text-primary">{b.name}</div>
+                      <div className="text-[11px] text-secondary tabular-nums">
+                        {b.createdTime ? new Date(b.createdTime).toLocaleString('ko-KR') : ''}
+                        {b.sizeBytes ? ` · ${(b.sizeBytes / 1024).toFixed(1)} KB` : ''}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleRestore(b.fileId, b.name)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-bold text-forest hover:border-forest"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>복원</span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. 로컬 JSON 내보내기 / 가져오기 (기본 접힘) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setJsonExpanded((v) => !v)}
+          aria-expanded={jsonExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
+              <Download className="h-4 w-4 text-forest" />
+              <span>JSON 데이터 내보내기 / 가져오기</span>
+            </h3>
+            {bulkLabelProgress && (
+              <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold text-forest tabular-nums">
+                라벨 업로드 {bulkLabelProgress.current}/{bulkLabelProgress.total}
+              </span>
+            )}
+          </div>
+          {jsonExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
+
+        {jsonExpanded && (
+          <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+            <p className="text-xs text-secondary">
+              기존 백업 <code>wine_db.json</code>을 불러오거나 현재 DB를 로컬 파일로 저장합니다.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={exportLocalJson}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest"
+              >
+                <Download className="h-3.5 w-3.5 text-forest" />
+                <span>로컬 JSON 내보내기</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-burgundy"
+              >
+                <Upload className="h-3.5 w-3.5 text-burgundy" />
+                <span>JSON 파일로 덮어쓰기 (Import)</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(bulkLabelProgress)}
+                onClick={() => labelsBundleInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest disabled:opacity-50"
+              >
+                <Images className="h-3.5 w-3.5 text-forest" />
+                <span>
+                  {bulkLabelProgress
+                    ? `라벨 업로드 중... (${bulkLabelProgress.current}/${bulkLabelProgress.total})`
+                    : '승인된 라벨 일괄 적용 (approved_labels.json)'}
+                </span>
+              </button>
+            </div>
+            <p className="text-[11px] text-secondary">
+              PC에서 <code>scripts/label_review_tool.py</code>로 검수·승인한 <code>approved_labels.json</code>을 올리면 Google Drive(<code>photos/</code>)에 일괄 업로드됩니다.
+            </p>
+          </div>
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -466,42 +608,66 @@ export function SettingsPage() {
         />
       </section>
 
-      {/* 4. 음용 적기 일괄 자동 채우기 (지역·빈티지 기준표) */}
-      <section className="space-y-3 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+      {/* 5. 음용 적기 일괄 자동 채우기 (기본 접힘) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setDrinkingWindowExpanded((v) => !v)}
+          aria-expanded={drinkingWindowExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
               <Sparkles className="h-4 w-4 text-forest" />
               <span>음용 적기(Drinking Window) 일괄 자동 채우기</span>
             </h3>
-            <p className="mt-0.5 text-xs text-secondary tabular-nums">
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                missingDrinkingWindowCount > 0
+                  ? 'bg-forest/10 text-forest'
+                  : 'bg-elevated text-secondary'
+              }`}
+            >
+              {missingDrinkingWindowCount > 0 ? `미입력 ${missingDrinkingWindowCount}종` : '모두 입력됨'}
+            </span>
+          </div>
+          {drinkingWindowExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
+
+        {drinkingWindowExpanded && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
+            <p className="text-xs text-secondary tabular-nums">
               Wine Spectator · Wine Advocate 지역·빈티지 기준표로 미입력 와인({missingDrinkingWindowCount}종)의 시작~종료 연도를 자동 채웁니다. (이미 입력된 와인은 유지)
             </p>
+            <button
+              type="button"
+              disabled={missingDrinkingWindowCount === 0}
+              onClick={() =>
+                setConfirmDialog({
+                  title: '음용 적기 일괄 자동 채우기',
+                  message: `음용 적기가 비어 있는 ${missingDrinkingWindowCount}종 와인에 지역·빈티지 기준 추천 연도를 일괄 채울까요?\n(이미 직접 입력한 와인은 덮어쓰지 않습니다.)`,
+                  confirmLabel: '자동 채우기',
+                  tone: 'primary',
+                  onConfirm: async () => {
+                    await autoFillMissingDrinkingWindows();
+                  },
+                })
+              }
+              className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>
+                {missingDrinkingWindowCount > 0
+                  ? `미입력 ${missingDrinkingWindowCount}종 자동 채우기`
+                  : '모두 입력됨'}
+              </span>
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={missingDrinkingWindowCount === 0}
-            onClick={() =>
-              setConfirmDialog({
-                title: '음용 적기 일괄 자동 채우기',
-                message: `음용 적기가 비어 있는 ${missingDrinkingWindowCount}종 와인에 지역·빈티지 기준 추천 연도를 일괄 채울까요?\n(이미 직접 입력한 와인은 덮어쓰지 않습니다.)`,
-                confirmLabel: '자동 채우기',
-                tone: 'primary',
-                onConfirm: async () => {
-                  await autoFillMissingDrinkingWindows();
-                },
-              })
-            }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>
-              {missingDrinkingWindowCount > 0
-                ? `미입력 ${missingDrinkingWindowCount}종 자동 채우기`
-                : '모두 입력됨'}
-            </span>
-          </button>
-        </div>
+        )}
       </section>
 
       {/* 5. AI 와인 추천 API 설정 (BYOK 로컬 보관) */}

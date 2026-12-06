@@ -124,9 +124,6 @@ export function AiRecommendationSettingsCard({
                 : '미설정'}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-secondary">
-            와인 입고 시 이름으로 시음 적기·산지·색상·라벨 사진을 자동 추천받습니다. (완전 무서버 · 기기 로컬 보관)
-          </p>
         </div>
         {expanded ? (
           <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
@@ -137,6 +134,9 @@ export function AiRecommendationSettingsCard({
 
       {expanded && (
         <form onSubmit={handleSave} className="mt-4 space-y-4 border-t border-subtle pt-4">
+          <p className="text-xs text-secondary">
+            와인 입고 시 이름으로 시음 적기·산지·색상·라벨 사진을 자동 추천받습니다. (완전 무서버 · 기기 로컬 보관)
+          </p>
           <div className="rounded-xl border border-forest/25 bg-forest/[0.08] px-3.5 py-2.5 text-[11px] leading-relaxed text-secondary">
             <strong className="text-primary">보안 안내:</strong> 입력한 API 키는{' '}
             <strong className="text-primary">이 기기의 로컬 저장소에만 보관</strong>되며 Google

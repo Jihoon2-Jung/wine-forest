@@ -320,6 +320,7 @@ interface WineStoreState {
   updateLocation: (id: string, patch: Partial<Omit<CellarLocation, 'id'>>) => Promise<void>;
   reorderLocations: (orderedIds: string[]) => Promise<void>;
   deleteLocation: (id: string) => Promise<void>;
+  updateDefaultIntakeLocation: (locationId: string | null) => Promise<void>;
   updateTrackingSinceDate: (newDate: string, recalculateExisting: boolean) => Promise<void>;
   autoFillMissingDrinkingWindows: () => Promise<number>;
 
@@ -1951,9 +1952,36 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       const nextBottles = db.bottles.map((b) =>
         b.locationId === id ? { ...b, locationId: null } : b,
       );
+      const nextMetadata =
+        db.metadata.defaultIntakeLocationId === id
+          ? { ...db.metadata, defaultIntakeLocationId: undefined }
+          : db.metadata;
       await commitMutation(
-        { ...db, locations: nextLocations, bottles: nextBottles },
+        { ...db, metadata: nextMetadata, locations: nextLocations, bottles: nextBottles },
         '선반을 삭제했습니다.',
+      );
+    },
+
+    updateDefaultIntakeLocation: async (locationId) => {
+      const db = get().db;
+      if (!db) return;
+      if (locationId !== null && !db.locations.some((l) => l.id === locationId)) {
+        get().showToast('선택한 보관 위치를 찾을 수 없습니다.', 'warning');
+        return;
+      }
+      const targetLabel =
+        locationId === null
+          ? '미지정'
+          : (db.locations.find((l) => l.id === locationId)?.displayName ?? '선택 위치');
+      await commitMutation(
+        {
+          ...db,
+          metadata: {
+            ...db.metadata,
+            defaultIntakeLocationId: locationId,
+          },
+        },
+        `와인 입고 기본 보관 위치를 '${targetLabel}'(으)로 변경했습니다.`,
       );
     },
 

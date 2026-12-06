@@ -92,6 +92,7 @@ export const appMetadataSchema = z.object({
   schemaVersion: z.literal(1),
   appName: z.literal('JH Wine Forest'),
   trackingSinceDate: isoDateOnlySchema,
+  defaultIntakeLocationId: z.string().min(1).nullable().optional(),
   lastModifiedAt: z.string().min(1),
   lastBackupAt: z.string().nullable(),
   deviceLabel: z.string().optional(),

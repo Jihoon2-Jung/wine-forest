@@ -8,6 +8,7 @@ import {
   formatDrinkingWindowRange,
   getDrinkingWindowStatus,
   matchesRatingFilter,
+  resolveDefaultIntakeLocationId,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { computeScaledDimensions, dataUrlToBlob } from '@/services/media/imageProcessor';
@@ -40,8 +41,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { InventoryPage } from '@/pages/InventoryPage';
+import { SettingsPage } from '@/pages/SettingsPage';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { HistoryCard } from '@/components/history/HistoryCard';
+import { QuickAddModal } from '@/components/wines/QuickAddModal';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
 import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 import { WineGroupCard } from '@/components/wines/WineGroupCard';
@@ -1493,5 +1496,165 @@ describe('Inventory Mobile UI Overhaul — Bottom Sheet Filter, Badge-Diet Card,
 
     fireEvent.click(screen.getByLabelText('와인 입고'));
     expect(useWineStore.getState().isQuickAddOpen).toBe(true);
+  });
+});
+
+describe('Intake Modal Title, Default Intake Location & Collapsible Settings', () => {
+  it('shows "와인 입고" title and defaults location to 거실, respecting configured defaultIntakeLocationId', () => {
+    const demoDb = createDemoDatabase();
+    expect(resolveDefaultIntakeLocationId(demoDb.locations, undefined)).toBe('loc_living_room');
+    expect(resolveDefaultIntakeLocationId(demoDb.locations, 'loc_samsung_1_2')).toBe('loc_samsung_1_2');
+    expect(resolveDefaultIntakeLocationId(demoDb.locations, null)).toBe('');
+    expect(resolveDefaultIntakeLocationId(demoDb.locations, 'deleted_shelf_id')).toBe('loc_living_room');
+
+    useWineStore.setState({
+      db: demoDb,
+      isQuickAddOpen: true,
+      quickAddPresetWineId: null,
+    });
+
+    const { rerender } = render(<QuickAddModal />);
+    expect(screen.getByRole('heading', { name: '와인 입고' })).toBeInTheDocument();
+    expect(screen.queryByText(/와인 초고속 입고/)).not.toBeInTheDocument();
+
+    const locationSelect = screen.getByLabelText('보관 위치') as HTMLSelectElement;
+    expect(locationSelect.value).toBe('loc_living_room');
+
+    // 설정에서 기본 위치를 '삼성 1-2'로 바꾼 뒤 모달을 다시 열면 해당 위치가 기본 선택됨
+    act(() => {
+      useWineStore.setState({
+        isQuickAddOpen: false,
+        db: {
+          ...demoDb,
+          metadata: { ...demoDb.metadata, defaultIntakeLocationId: 'loc_samsung_1_2' },
+        },
+      });
+    });
+    rerender(<QuickAddModal />);
+    act(() => {
+      useWineStore.setState({ isQuickAddOpen: true });
+    });
+    rerender(<QuickAddModal />);
+    expect((screen.getByLabelText('보관 위치') as HTMLSelectElement).value).toBe('loc_samsung_1_2');
+
+    // 설정에서 기본 위치를 '미지정'(null)으로 바꾼 경우 '' 선택
+    act(() => {
+      useWineStore.setState({
+        isQuickAddOpen: false,
+        db: {
+          ...demoDb,
+          metadata: { ...demoDb.metadata, defaultIntakeLocationId: null },
+        },
+      });
+    });
+    rerender(<QuickAddModal />);
+    act(() => {
+      useWineStore.setState({ isQuickAddOpen: true });
+    });
+    rerender(<QuickAddModal />);
+    expect((screen.getByLabelText('보관 위치') as HTMLSelectElement).value).toBe('');
+  });
+
+  it('collapses all SettingsPage sections by default except sync mode and local cache reset, and expands each on click', async () => {
+    const demoDb = createDemoDatabase();
+    const fetchBackupsSpy = vi.fn(async () => undefined);
+    const origFetchBackups = useWineStore.getState().fetchBackups;
+    useWineStore.setState({
+      db: demoDb,
+      storageMode: 'google_drive',
+      backups: [],
+      isLoadingBackups: false,
+      fetchBackups: fetchBackupsSpy,
+    });
+
+    try {
+      render(<SettingsPage />);
+
+      // 예외 2개 섹션은 항상 펼침 상태로 노출
+      expect(screen.getByText('Google Drive 동기화 모드')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '지금 동기화' })).toBeInTheDocument();
+      expect(screen.getByText('로컬 캐시 초기화')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '초기화' })).toBeInTheDocument();
+
+      // 나머지 6개 섹션은 모두 기본 접힘(aria-expanded="false") + 내부 본문 숨김
+      const collapsibleTitles = [
+        /와인 입고 기본 보관 위치/,
+        /백업 스냅샷 관리/,
+        /JSON 데이터 내보내기 \/ 가져오기/,
+        /음용 적기\(Drinking Window\) 일괄 자동 채우기/,
+        /AI 와인 추천 설정/,
+        /누적 지출 기준일/,
+      ];
+      for (const pattern of collapsibleTitles) {
+        const btn = screen.getByRole('button', { name: pattern });
+        expect(btn).toHaveAttribute('aria-expanded', 'false');
+      }
+      expect(screen.queryByLabelText('와인 입고 기본 보관 위치')).not.toBeInTheDocument();
+      expect(screen.queryByText('지금 수동 백업')).not.toBeInTheDocument();
+      expect(screen.queryByText('로컬 JSON 내보내기')).not.toBeInTheDocument();
+      expect(screen.queryByText(/미입력 .* 자동 채우기/)).not.toBeInTheDocument();
+
+      // 각 섹션 클릭 시 펼쳐짐 확인
+      fireEvent.click(screen.getByRole('button', { name: /와인 입고 기본 보관 위치/ }));
+      expect(screen.getByLabelText('와인 입고 기본 보관 위치')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /백업 스냅샷 관리/ }));
+      expect(screen.getByText('지금 수동 백업')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /JSON 데이터 내보내기 \/ 가져오기/ }));
+      expect(screen.getByText('로컬 JSON 내보내기')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /음용 적기\(Drinking Window\) 일괄 자동 채우기/ }));
+      expect(screen.getByText(/Wine Spectator/)).toBeInTheDocument();
+
+      await waitFor(() => expect(fetchBackupsSpy).toHaveBeenCalled());
+    } finally {
+      useWineStore.setState({ fetchBackups: origFetchBackups });
+    }
+  });
+
+  it('persists defaultIntakeLocationId via SettingsPage and resets cleanly if that shelf is deleted', async () => {
+    const demoDb = createDemoDatabase();
+    demoDb.metadata.lastBackupAt = new Date().toISOString();
+    const fetchBackupsSpy = vi.fn(async () => undefined);
+    const origFetchBackups = useWineStore.getState().fetchBackups;
+    useWineStore.setState({
+      db: demoDb,
+      storageMode: 'local_test',
+      backups: [],
+      isLoadingBackups: false,
+      fetchBackups: fetchBackupsSpy,
+    });
+
+    try {
+      render(<SettingsPage />);
+
+      // 기본 보관 위치 아코디언을 열어 '삼성 2-7' 선택 후 저장
+      fireEvent.click(screen.getByRole('button', { name: /와인 입고 기본 보관 위치/ }));
+      const select = screen.getByLabelText('와인 입고 기본 보관 위치') as HTMLSelectElement;
+      expect(select.value).toBe('loc_living_room');
+
+      fireEvent.change(select, { target: { value: 'loc_samsung_2_7' } });
+      fireEvent.click(screen.getByRole('button', { name: '기본 위치 저장' }));
+
+      await waitFor(() =>
+        expect(useWineStore.getState().db?.metadata.defaultIntakeLocationId).toBe('loc_samsung_2_7'),
+      );
+      const updatedDb = useWineStore.getState().db!;
+      expect(() => parseWineDatabase(updatedDb)).not.toThrow();
+
+      // 해당 선반이 비어 있으므로 삭제 시 defaultIntakeLocationId도 안전 초기화
+      await useWineStore.getState().deleteLocation('loc_samsung_2_7');
+      const afterDeleteDb = useWineStore.getState().db!;
+      expect(afterDeleteDb.metadata.defaultIntakeLocationId).toBeUndefined();
+      expect(
+        resolveDefaultIntakeLocationId(
+          afterDeleteDb.locations,
+          afterDeleteDb.metadata.defaultIntakeLocationId,
+        ),
+      ).toBe('loc_living_room');
+    } finally {
+      useWineStore.setState({ fetchBackups: origFetchBackups });
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { BottleInstance, TastingRecord, WineColor, WineMaster } from '@/types/schema';
+import type { BottleInstance, CellarLocation, TastingRecord, WineColor, WineMaster } from '@/types/schema';
 
 export function generateId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -363,4 +363,29 @@ export function calculateWineRatingsMap(
     });
   }
   return result;
+}
+
+/**
+ * 와인 입고 시 기본 보관 위치 ID를 결정한다.
+ * - configuredLocationId === null: 사용자가 명시적으로 '미지정'을 기본값으로 선택한 경우 ('')
+ * - configuredLocationId가 현재 선반 목록에 존재하면 해당 ID 사용
+ * - 미설정(undefined)이거나 삭제된 선반 ID인 경우 '거실'(loc_living_room 또는 zone/displayName === '거실') 우선, 없으면 첫 선반
+ */
+export function resolveDefaultIntakeLocationId(
+  locations: ReadonlyArray<Pick<CellarLocation, 'id' | 'zone' | 'displayName'>>,
+  configuredLocationId: string | null | undefined,
+): string {
+  if (configuredLocationId === null) {
+    return '';
+  }
+  if (configuredLocationId && locations.some((loc) => loc.id === configuredLocationId)) {
+    return configuredLocationId;
+  }
+  const livingRoom =
+    locations.find((loc) => loc.id === 'loc_living_room') ??
+    locations.find((loc) => loc.zone.trim() === '거실' || loc.displayName.trim() === '거실');
+  if (livingRoom) {
+    return livingRoom.id;
+  }
+  return locations[0]?.id ?? '';
 }

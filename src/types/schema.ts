@@ -64,6 +64,7 @@ export interface AppMetadata {
   schemaVersion: 1;
   appName: 'JH Wine Forest';
   trackingSinceDate: string; // 기본값 '2023-02-18'
+  defaultIntakeLocationId?: string | null; // 와인 입고 기본 보관 위치 (미설정 시 '거실', null은 '미지정')
   lastModifiedAt: string; // ISO 8601
   lastBackupAt: string | null; // 주 1회 자동 백업 기준 시각 (ISO 8601)
   deviceLabel?: string; // 마지막 수정 기기 식별자

@@ -24,6 +24,7 @@ import {
   findRepresentativeGroupLabelId,
   formatWineOrigin,
   getTodayIsoDate,
+  resolveDefaultIntakeLocationId,
   shouldIncludeInTrackingSince,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
@@ -297,7 +298,9 @@ export function QuickAddModal() {
     setFxNote('');
     setMemo('');
     setPurchaseSource('');
-    setLocationId(currentLocs[0]?.id ?? '');
+    setLocationId(
+      resolveDefaultIntakeLocationId(currentLocs, currentDb?.metadata.defaultIntakeLocationId),
+    );
 
     if (presetWineId && currentDb) {
       const found = currentDb.wines.find((w) => w.id === presetWineId);
@@ -692,7 +695,7 @@ export function QuickAddModal() {
     <BottomSheet
       open={isOpen}
       onClose={closeQuickAdd}
-      title="와인 초고속 입고"
+      title="와인 입고"
       subtitle="기존 와인은 자동완성으로 5초 만에 재입고할 수 있습니다."
       maxWidthClass="md:max-w-2xl"
     >
