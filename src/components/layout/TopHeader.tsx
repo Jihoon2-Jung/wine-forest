@@ -19,12 +19,12 @@ export function TopHeader() {
         <Link to="/" className="flex min-w-0 items-center gap-2">
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt="JH Wine Forest"
+            alt="Wine Forest"
             className="h-8 w-8 shrink-0 rounded-lg shadow-sm"
           />
           <div className="min-w-0 leading-tight">
             <span className="block truncate font-serif text-sm font-bold tracking-tight text-primary">
-              JH Wine Forest
+              Wine Forest
             </span>
           </div>
         </Link>

@@ -30,10 +30,10 @@ function PrivateAppRoutes() {
       <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas text-primary">
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
-          alt="JH Wine Forest"
+          alt="Wine Forest"
           className="h-14 w-14 animate-pulse rounded-2xl"
         />
-        <p className="mt-3 font-serif text-sm font-bold text-secondary">JH Wine Forest</p>
+        <p className="mt-3 font-serif text-sm font-bold text-secondary">Wine Forest</p>
       </div>
     );
   }

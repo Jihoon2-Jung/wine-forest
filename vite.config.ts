@@ -35,7 +35,7 @@ export default defineConfig(({ mode }) => {
               registerType: 'autoUpdate',
               includeAssets: ['favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'],
               manifest: {
-                name: 'JH Wine Forest',
+                name: 'Wine Forest',
                 short_name: 'Wine Forest',
                 description: '개인용 와인 셀러 재고·배치·소비 이력 관리 앱',
                 theme_color: '#1B4332',

@@ -185,16 +185,16 @@ jobs:
       - name: Package unsigned IPA
         run: |
           set -euo pipefail
-          rm -rf ios/ipa_staging ios/JH-Wine-Forest-unsigned.ipa
+          rm -rf ios/ipa_staging ios/Wine-Forest-unsigned.ipa
           mkdir -p ios/ipa_staging/Payload
           cp -R ios/DerivedData/Build/Products/Release-iphoneos/App.app ios/ipa_staging/Payload/App.app
-          (cd ios/ipa_staging && zip -qry ../JH-Wine-Forest-unsigned.ipa Payload)
-          ls -lh ios/JH-Wine-Forest-unsigned.ipa
+          (cd ios/ipa_staging && zip -qry ../Wine-Forest-unsigned.ipa Payload)
+          ls -lh ios/Wine-Forest-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v7
         with:
-          name: JH-Wine-Forest-iOS-unsigned-ipa
-          path: ios/JH-Wine-Forest-unsigned.ipa
+          name: Wine-Forest-iOS-unsigned-ipa
+          path: ios/Wine-Forest-unsigned.ipa
           retention-days: 1
           if-no-files-found: error

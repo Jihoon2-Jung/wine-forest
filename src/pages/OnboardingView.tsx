@@ -101,11 +101,11 @@ export function OnboardingView() {
         <div className="text-center">
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
-            alt="JH Wine Forest"
+            alt="Wine Forest"
             className="mx-auto h-16 w-16 rounded-2xl shadow-card-hover"
           />
           <h1 className="mt-4 font-serif text-3xl font-bold tracking-tight text-primary">
-            JH Wine Forest
+            Wine Forest
           </h1>
           <p className="mt-1.5 text-sm text-secondary">
             개인용 와인 셀러 재고 · 배치도 · 소비 이력 · 통계 관리

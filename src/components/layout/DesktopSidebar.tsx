@@ -36,12 +36,12 @@ export function DesktopSidebar() {
       <div className="flex items-center gap-3 px-5 py-5">
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
-          alt="JH Wine Forest"
+          alt="Wine Forest"
           className="h-9 w-9 rounded-xl shadow-sm"
         />
         <div className="min-w-0">
           <h1 className="truncate font-serif text-base font-bold tracking-tight text-primary">
-            JH Wine Forest
+            Wine Forest
           </h1>
           <p className="text-[11px] font-medium text-secondary">Personal Cellar Manager</p>
         </div>

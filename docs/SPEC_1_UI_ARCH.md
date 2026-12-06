@@ -12,7 +12,7 @@
 
 | 항목 | 확정 내용 |
 | :--- | :--- |
-| **앱 이름** | **JH Wine Forest** |
+| **앱 이름** | **Wine Forest** *(iOS/Android/PWA/앱 내 UI 표시명 — 기존 데이터 호환을 위해 Google Drive 폴더 `JH_Wine_Forest/` 및 `wine_db.json` 내부 `meta.appName`은 `'JH Wine Forest'` 유지)* |
 | **GitHub 리포지토리** | `wine-forest` (Public 저장소) |
 | **배포 베이스 경로** | `/wine-forest/` (`https://<GitHub계정명>.github.io/wine-forest/`) |
 | **호스팅 / CI·CD** | GitHub Pages + GitHub Actions 자동 배포 |
@@ -105,7 +105,7 @@
 
 ### 3.1 글로벌 내비게이션 쉘 (`AppShell`)
 * **상단 고정 헤더 (`TopHeader`):**
-  * 좌측: `JH Wine Forest` 심볼 + 타이틀 (모바일은 간결한 심볼/타이틀)
+  * 좌측: `Wine Forest` 심볼 + 타이틀 (모바일은 간결한 심볼/타이틀)
   * 우측 액션 아이콘 4~5개:
     1. **동기화 상태 배지 (`SyncBadge`):** 녹색(동기화됨) / 회색(오프라인 캐시) / 회전(저장중) / 주황(재인증·충돌 필요) — 탭 시 즉시 동기화 또는 재인증
     2. **프라이버시 토글 (`👁️`)**

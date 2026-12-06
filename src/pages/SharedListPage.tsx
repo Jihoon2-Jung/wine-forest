@@ -243,13 +243,13 @@ export function SharedListPage() {
           <div className="flex min-w-0 items-center gap-2.5">
             <img
               src={`${import.meta.env.BASE_URL}favicon.svg`}
-              alt="JH Wine Forest"
+              alt="Wine Forest"
               className="h-8 w-8 shrink-0 rounded-xl shadow-sm"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="truncate font-serif text-sm font-bold text-primary">
-                  JH Wine Forest
+                  Wine Forest
                 </span>
                 <span className="shrink-0 rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold text-forest">
                   읽기 전용 공유
@@ -305,7 +305,7 @@ export function SharedListPage() {
           <div className="flex flex-col items-center justify-center py-24 text-center">
             <img
               src={`${import.meta.env.BASE_URL}favicon.svg`}
-              alt="JH Wine Forest"
+              alt="Wine Forest"
               className="h-12 w-12 animate-pulse rounded-2xl"
             />
             <p className="mt-3 text-sm font-semibold text-secondary">
@@ -337,7 +337,7 @@ export function SharedListPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'JH Wine Forest 홈으로'}</span>
+                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'Wine Forest 홈으로'}</span>
               </button>
             </div>
           </div>
@@ -362,7 +362,7 @@ export function SharedListPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'JH Wine Forest 홈으로'}</span>
+                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'Wine Forest 홈으로'}</span>
               </button>
             </div>
           </div>
@@ -802,7 +802,7 @@ export function SharedListPage() {
                     onClick={() => navigate('/')}
                     className="font-bold text-forest underline underline-offset-2 hover:text-forest-hover"
                   >
-                    JH Wine Forest 시작하기
+                    Wine Forest 시작하기
                   </button>
                 </p>
               )}

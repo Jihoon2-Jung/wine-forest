@@ -196,7 +196,7 @@ export function buildSharedWinePayload(
         ? formatLocalIsoDate(addDaysLocal(now, 30))
         : undefined;
 
-  const title = params.title.trim().slice(0, 80) || 'JH Wine Forest 추천 리스트';
+  const title = params.title.trim().slice(0, 80) || 'Wine Forest 추천 리스트';
   const filterSummary = params.filterSummary?.trim().slice(0, 120) || undefined;
 
   const options: SharePrivacyOptions = {

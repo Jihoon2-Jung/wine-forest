@@ -73,7 +73,7 @@ export async function exportJsonWithNativeShare(
     });
 
     await Share.share({
-      title: 'JH Wine Forest 백업 내보내기',
+      title: 'Wine Forest 백업 내보내기',
       url: uri,
       dialogTitle: 'wine_db.json 내보내기',
     });

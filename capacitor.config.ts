@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.jihoon.wineforest',
-  appName: 'JH Wine Forest',
+  appName: 'Wine Forest',
   webDir: 'dist',
   zoomEnabled: false,
   server: {
