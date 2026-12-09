@@ -522,6 +522,46 @@ describe('Serverless Share Link — shareCodec, ShareListModal & SharedListPage'
 
     expect(useWineStore.getState().db).toBeNull();
     expect(useWineStore.getState().filters.query).toBe('');
+    // 비로그인 수신자 화면에는 온보딩 유도 'Wine Forest 시작하기' 버튼이 노출되지 않아야 함
+    expect(screen.queryByText(/Wine Forest 시작하기/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wine Forest 홈으로/)).not.toBeInTheDocument();
+  });
+
+  it('11. hides guest onboarding/home buttons on SharedListPage error and expired views when no local DB exists', async () => {
+    useWineStore.setState({ db: null });
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/share?d=invalid-token']}>
+        <Routes>
+          <Route path="/share" element={<SharedListPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('공유 링크를 열 수 없습니다')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Wine Forest 홈으로/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/내 셀러로 돌아가기/)).not.toBeInTheDocument();
+    unmount();
+
+    const expiredPayload = buildSharedWinePayload(makeSampleGroups(), {
+      title: '만료 테스트',
+      options: DEFAULT_SHARE_PRIVACY_OPTIONS,
+      expiry: '7d',
+      now: new Date(2020, 0, 1),
+    });
+    const expiredToken = await encodeSharedPayload(expiredPayload);
+    render(
+      <MemoryRouter initialEntries={[`/share?d=${encodeURIComponent(expiredToken)}`]}>
+        <Routes>
+          <Route path="/share" element={<SharedListPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText('만료된 공유 리스트입니다')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Wine Forest 홈으로/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/내 셀러로 돌아가기/)).not.toBeInTheDocument();
   });
 
   it('10. ShareListModal defaults all 4 privacy checkboxes OFF, updates URL length dynamically, and formats private-safe text', async () => {

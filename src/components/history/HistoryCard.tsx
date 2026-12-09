@@ -303,7 +303,7 @@ export function HistoryCard({ tasting, bottle, wine, locations }: HistoryCardPro
               type="date"
               value={draftDate}
               onChange={(e) => setDraftDate(e.target.value)}
-              className="rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs tabular-nums text-primary"
+              className="block w-full min-w-0 max-w-full appearance-none rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-left text-xs tabular-nums text-primary"
             />
           </div>
           <input

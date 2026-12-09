@@ -25,6 +25,22 @@
   * {
     border-color: var(--border-subtle);
   }
+
+  /* iOS Safari / WKWebView date input 가로 넘침 · 비정상 높이 · 중앙정렬 보정 */
+  input[type='date'] {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+    text-align: left;
+  }
+
+  input[type='date']::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.25em;
+  }
 }
 
 /* Subtle custom scrollbars */

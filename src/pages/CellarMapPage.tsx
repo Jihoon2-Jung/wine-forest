@@ -2,24 +2,13 @@ import { AlertCircle, ArrowUp, Plus, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { type CellarLocation, type WineColor } from '@/types/schema';
 import { useWineStore } from '@/store/useWineStore';
+import { AddLocationSheet } from '@/components/cellar/AddLocationSheet';
 import { ShelfCard } from '@/components/cellar/ShelfCard';
 import { ShelfConfigModal } from '@/components/cellar/ShelfConfigModal';
 import { ShelfDetailDrawer } from '@/components/cellar/ShelfDetailDrawer';
 
 function emptyColorCounts(): Record<WineColor, number> {
   return { R: 0, W: 0, SP: 0, SW: 0, RO: 0 };
-}
-
-/**
- * 물리적 셀러 우선 순서: 삼성 -> LG -> 냉장고 신선 -> 거실 -> 기타
- */
-function getZonePriority(zone: string): number {
-  const z = zone.trim();
-  if (z === '삼성') return 1;
-  if (z.toUpperCase() === 'LG') return 2;
-  if (z.includes('냉장고')) return 3;
-  if (z === '거실') return 4;
-  return 99;
 }
 
 /**
@@ -67,6 +56,7 @@ export function CellarMapPage() {
   const [selectedShelfId, setSelectedShelfId] = useState<string | null>(null);
   const [showUnassigned, setShowUnassigned] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
+  const [addLocationOpen, setAddLocationOpen] = useState(false);
 
   const { cabinets, totalUsed, totalCapacity, unassignedCount } = useMemo(() => {
     if (!db) {
@@ -107,6 +97,7 @@ export function CellarMapPage() {
     }
 
     const byZone = new Map<string, ShelfStat[]>();
+    const zoneMinOrder = new Map<string, number>();
     let cap = 0;
 
     for (const location of db.locations) {
@@ -118,12 +109,17 @@ export function CellarMapPage() {
       const list = byZone.get(location.zone) ?? [];
       list.push({ location, ...entry });
       byZone.set(location.zone, list);
+      const prevOrder = zoneMinOrder.get(location.zone);
+      if (prevOrder === undefined || location.sortOrder < prevOrder) {
+        zoneMinOrder.set(location.zone, location.sortOrder);
+      }
     }
 
+    // 사용자 sortOrder 기준 보관처 정렬 (기존 템플릿 순서를 유지하면서 신규/재정렬 장소 순서 존중)
     const sortedZones = [...byZone.keys()].sort((a, b) => {
-      const pa = getZonePriority(a);
-      const pb = getZonePriority(b);
-      if (pa !== pb) return pa - pb;
+      const oa = zoneMinOrder.get(a) ?? Number.MAX_SAFE_INTEGER;
+      const ob = zoneMinOrder.get(b) ?? Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
       return a.localeCompare(b, 'ko');
     });
 
@@ -187,14 +183,24 @@ export function CellarMapPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setConfigOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary hover:border-forest hover:text-forest"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>선반 관리</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAddLocationOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-forest-hover"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>장소 추가</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfigOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary hover:border-forest hover:text-forest"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>선반 관리</span>
+          </button>
+        </div>
       </div>
 
       {/* 셀러/보관처 세그먼트 탭 (삼성 → LG → 냉장고 신선 → 거실 순) */}
@@ -250,11 +256,11 @@ export function CellarMapPage() {
           </p>
           <button
             type="button"
-            onClick={() => setConfigOpen(true)}
+            onClick={() => setAddLocationOpen(true)}
             className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 text-xs font-bold text-white hover:bg-forest-hover"
           >
             <Plus className="h-4 w-4" />
-            <span>선반 추가하기</span>
+            <span>장소 추가하기</span>
           </button>
         </div>
       ) : (
@@ -347,6 +353,17 @@ export function CellarMapPage() {
         onClose={() => {
           setSelectedShelfId(null);
           setShowUnassigned(false);
+        }}
+      />
+
+      {/* 보관 장소 추가 시트 */}
+      <AddLocationSheet
+        open={addLocationOpen}
+        onClose={() => setAddLocationOpen(false)}
+        onCreated={(created) => {
+          if (selectedZone !== 'ALL') {
+            setSelectedZone(created.zone);
+          }
         }}
       />
 

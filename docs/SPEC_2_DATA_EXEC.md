@@ -222,7 +222,7 @@ wine-forest/
 │   │   ├── common/                 # PriceText(FxNoteText·MemoText 포함), WineColorBadge, WineThumbnail, StarRating, PhotoLightbox, BottomSheet(공용 모달 스택), ConfirmDialog, ConflictModal, SyncBadge, ToastBar
 │   │   ├── layout/                 # AppShell, TopHeader, BottomNav, DesktopSidebar, FabButton
 │   │   ├── wines/                  # WineGroupCard, WineDetailSheet, WineLabelReplaceSheet, BottleRow, FilterBar, QuickAddModal, QuickConsumeModal, ShareListModal
-│   │   ├── cellar/                 # ShelfCard, ShelfDetailDrawer, MoveBottlePicker, ShelfConfigModal (배치도는 CellarMapPage 통합)
+│   │   ├── cellar/                 # AddLocationSheet(CapacityStepper 포함), ShelfCard, ShelfDetailDrawer, MoveBottlePicker, ShelfConfigModal (배치도는 CellarMapPage 통합)
 │   │   ├── history/                # HistoryCard (월별 타임라인·평점 정렬·더보기는 HistoryPage 통합)
 │   │   ├── settings/               # AiRecommendationSettingsCard (완전 무서버 BYOK Gemini · Serper.dev 설정)
 │   │   └── stats/                  # KpiGrid, ColorDonutChart, RegionBarChart, TrendChart, PriceDistChart
@@ -357,7 +357,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마, 230218 통계·3단계 산지, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단) 100% 통과 (**11 suites / 106 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
+- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단) 100% 통과 (**11 suites / 111 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
 - [x] `npm run build` TypeScript/Vite 에러 및 경고 없이 완료, PWA 서비스워커(`dist/sw.js`) 정상 생성
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)

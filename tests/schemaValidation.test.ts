@@ -10,6 +10,16 @@ describe('WineDatabase Zod Schema Validation', () => {
     expect(() => parseWineDatabase(emptyDb)).not.toThrow();
     expect(() => parseWineDatabase(demoDb)).not.toThrow();
 
+    // 빈 셀러 시작 시 기본 보관 장소는 거실 1곳으로 초기화
+    expect(emptyDb.locations).toHaveLength(1);
+    expect(emptyDb.locations[0]).toMatchObject({
+      id: 'loc_living_room',
+      zone: '거실',
+      shelf: '기본',
+      displayName: '거실',
+      maxCapacity: 20,
+    });
+
     // Phase 2 예약 필드 보존 검증
     demoDb.wines[0].labelImageFileId = 'drive-photo-id-123';
     demoDb.wines[0].drinkingWindowStart = 2025;

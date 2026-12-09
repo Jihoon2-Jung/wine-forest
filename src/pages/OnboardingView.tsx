@@ -166,7 +166,7 @@ export function OnboardingView() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-subtle bg-elevated px-4 py-3 text-sm font-bold text-primary hover:bg-surface disabled:opacity-50"
               >
                 <Sprout className="h-4 w-4 text-forest" />
-                <span>빈 셀러로 새로 시작하기 (기본 선반 템플릿)</span>
+                <span>빈 셀러로 새로 시작하기 (기본 보관 장소: 거실)</span>
               </button>
             </div>
           )}

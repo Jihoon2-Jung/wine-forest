@@ -67,6 +67,22 @@ export function createDefaultLocations(): CellarLocation[] {
   return locations;
 }
 
+/**
+ * 빈 셀러로 새로 시작할 때 사용하는 최소 기본 보관 장소 (거실 1곳)
+ */
+export function createMinimalLocations(): CellarLocation[] {
+  return [
+    {
+      id: 'loc_living_room',
+      zone: '거실',
+      shelf: '기본',
+      displayName: '거실',
+      maxCapacity: 20,
+      sortOrder: 1,
+    },
+  ];
+}
+
 export function createEmptyDatabase(trackingSinceDate = DEFAULT_TRACKING_SINCE_DATE): WineDatabase {
   const now = new Date().toISOString();
   return {
@@ -79,7 +95,7 @@ export function createEmptyDatabase(trackingSinceDate = DEFAULT_TRACKING_SINCE_D
       deviceLabel: typeof navigator !== 'undefined' ? navigator.platform || 'Web' : 'Web',
     },
     wines: [],
-    locations: createDefaultLocations(),
+    locations: createMinimalLocations(),
     bottles: [],
     tastings: [],
   };

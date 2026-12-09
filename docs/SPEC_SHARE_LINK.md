@@ -497,7 +497,7 @@ export function App() {
 - `const rawToken = searchParams.get('d');`
 - `useEffect` (`let cancelled = false`)에서 `decodeSharedPayload(rawToken)` 실행:
   1. **`status: 'loading'`:** 스켈레톤/스피너 `"공유된 와인 리스트를 불러오는 중..."`
-  2. **`status: 'error'`:** `reason`별 안내 제목·설명 + (로컬 `db`가 있을 때 `[내 셀러로 이동]`, 없을 때 `[JH Wine Forest 홈으로]` 버튼)
+  2. **`status: 'error'`:** `reason`별 안내 제목·설명 + (로컬 `db`가 있을 때만 `[내 셀러로 돌아가기]` 버튼 표시; 외부 수신자에게는 온보딩 이동 버튼 미노출)
      - `missing`: `"공유 데이터가 링크에 포함되어 있지 않습니다."`
      - `too_long` / `decompression_limit`: `"지원되는 최대 공유 링크 크기를 초과했습니다."`
      - `unsupported_prefix` / `corrupted_encoding` / `invalid_schema`: `"공유 링크가 손상되었거나 메신저 전송 중 일부가 잘렸습니다. 보낸 분께 필터를 줄이거나 [텍스트 목록]으로 다시 요청해 주세요."`
@@ -537,8 +537,7 @@ export function App() {
       - `memo`: 메모 박스(`line-clamp` 없이 전문 읽기 가능)
   - 카드 클릭·소비·수정·삭제 액션 **없음** (hover 시 테두리만 은은하게 강조, `cursor-pointer` 미적용).
 - **하단 푸터 & 토스트:**
-  - 스냅샷 안내: `"본 페이지는 ${payload.generatedAt} 시점의 읽기 전용 스냅샷입니다."`
-  - 로컬 `db === null`인 외부 방문자에게는 `"나만의 와인 셀러를 관리해 보세요 → [시작하기]"` 링크(`navigate('/')` → `OnboardingView`) 제공
+  - 스냅샷 안내: `"본 페이지는 ${payload.generatedAt} 시점의 읽기 전용 스냅샷입니다."` *(외부 수신자 혼동 방지를 위해 온보딩/시작하기 유도 링크 미노출)*
   - `<ToastBar />` (`hasSidebar={false}`)
 
 ---

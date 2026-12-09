@@ -73,7 +73,7 @@ export function BottleRow({ bottle, locationName, onConsume, onMove }: BottleRow
             type="date"
             value={purchaseDate}
             onChange={(e) => setPurchaseDate(e.target.value)}
-            className="rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs tabular-nums text-primary"
+            className="block w-full min-w-0 max-w-full appearance-none rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-left text-xs tabular-nums text-primary"
           />
           <input
             type="text"

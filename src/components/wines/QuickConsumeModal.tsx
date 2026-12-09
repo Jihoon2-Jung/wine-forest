@@ -223,7 +223,7 @@ export function QuickConsumeModal({
             type="date"
             value={eventDate}
             onChange={(e) => setEventDate(e.target.value)}
-            className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-2.5 text-sm text-primary tabular-nums focus:border-forest focus:outline-none"
+            className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-subtle bg-elevated px-3.5 py-2.5 text-left text-sm text-primary tabular-nums focus:border-forest focus:outline-none"
           />
         </div>
 

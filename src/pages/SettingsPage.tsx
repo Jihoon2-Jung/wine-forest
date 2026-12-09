@@ -702,7 +702,7 @@ export function SettingsPage() {
                 aria-label="누적 지출 기준일"
                 value={trackingDate}
                 onChange={(e) => setTrackingDate(e.target.value)}
-                className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold tabular-nums text-primary"
+                className="min-w-0 max-w-full appearance-none rounded-xl border border-subtle bg-elevated px-3 py-2 text-left text-xs font-bold tabular-nums text-primary"
               />
               <button
                 type="button"

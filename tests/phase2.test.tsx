@@ -39,10 +39,12 @@ vi.mock('@/services/storage/localCache', () => ({
 
 import { MemoryRouter } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
+import { CellarMapPage } from '@/pages/CellarMapPage';
 import { HistoryPage } from '@/pages/HistoryPage';
 import { InventoryPage } from '@/pages/InventoryPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { BottomNav } from '@/components/layout/BottomNav';
+import { MoveBottlePicker } from '@/components/cellar/MoveBottlePicker';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
@@ -1656,5 +1658,135 @@ describe('Intake Modal Title, Default Intake Location & Collapsible Settings', (
     } finally {
       useWineStore.setState({ fetchBackups: origFetchBackups });
     }
+  });
+
+  it('enforces minimum 1-bottle capacity, blocks duplicate (zone, shelf), and supports batch shelf creation', async () => {
+    const demoDb = createDemoDatabase();
+    demoDb.metadata.lastBackupAt = new Date().toISOString();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    // 정원 0 입력 시 최소 1병으로 보정
+    const created = await useWineStore.getState().addLocation({
+      zone: '팬트리',
+      shelf: '기본',
+      displayName: '팬트리',
+      maxCapacity: 0,
+      sortOrder: 99,
+    });
+    expect(created).not.toBeNull();
+    expect(created?.maxCapacity).toBe(1);
+
+    // 동일 (zone, shelf) 중복 생성 차단
+    const dup = await useWineStore.getState().addLocation({
+      zone: '팬트리',
+      shelf: '기본',
+      displayName: '팬트리',
+      maxCapacity: 10,
+      sortOrder: 100,
+    });
+    expect(dup).toBeNull();
+    expect(useWineStore.getState().toast?.tone).toBe('warning');
+
+    // 정원 수정 시에도 최소 1병 보장
+    await useWineStore.getState().updateLocation(created!.id, { maxCapacity: 0 });
+    expect(
+      useWineStore.getState().db!.locations.find((l) => l.id === created!.id)?.maxCapacity,
+    ).toBe(1);
+
+    // 여러 칸 일괄 생성
+    const batch = await useWineStore.getState().addLocationsBatch([
+      { zone: '유로까브', shelf: '1-1', displayName: '유로까브 1-1', maxCapacity: 8, sortOrder: 101 },
+      { zone: '유로까브', shelf: '1-2', displayName: '유로까브 1-2', maxCapacity: 8, sortOrder: 102 },
+    ]);
+    expect(batch).toHaveLength(2);
+    expect(useWineStore.getState().db!.locations.filter((l) => l.zone === '유로까브')).toHaveLength(2);
+  });
+
+  it('adds single/multi-shelf locations from CellarMapPage and adjusts capacity via ShelfDetailDrawer stepper', async () => {
+    const demoDb = createDemoDatabase();
+    demoDb.metadata.lastBackupAt = new Date().toISOString();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(<CellarMapPage />);
+
+    // 1) 상단 [장소 추가] 버튼 -> 단일 보관 장소 추가 (안방, 12 + 5 = 17병)
+    fireEvent.click(screen.getByRole('button', { name: '장소 추가' }));
+    fireEvent.change(screen.getByLabelText('보관 장소 이름 *'), { target: { value: '안방' } });
+    fireEvent.click(screen.getByRole('button', { name: '보관 장소 정원 5 증가' }));
+    fireEvent.click(screen.getByRole('button', { name: '보관 장소 추가' }));
+
+    await waitFor(() => {
+      const added = useWineStore.getState().db!.locations.find((l) => l.zone === '안방');
+      expect(added).toBeDefined();
+      expect(added?.maxCapacity).toBe(17);
+    });
+
+    // 2) 생성된 '안방' 선반 카드 클릭 -> ShelfDetailDrawer에서 정원 +1 후 [정원 저장]
+    const anbangCard = screen.getByRole('button', { name: /안방.*17병/ });
+    fireEvent.click(anbangCard);
+    fireEvent.click(screen.getByRole('button', { name: '장소 보관 정원 1 증가' }));
+    fireEvent.click(screen.getByRole('button', { name: '정원 저장' }));
+
+    await waitFor(() => {
+      const updated = useWineStore.getState().db!.locations.find((l) => l.zone === '안방');
+      expect(updated?.maxCapacity).toBe(18);
+    });
+  });
+
+  it('allows creating a new storage location inline from QuickAddModal and MoveBottlePicker', async () => {
+    const demoDb = createDemoDatabase();
+    demoDb.metadata.lastBackupAt = new Date().toISOString();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test', isQuickAddOpen: true });
+
+    const { unmount } = render(<QuickAddModal />);
+    fireEvent.click(screen.getByRole('button', { name: '새 장소' }));
+    fireEvent.change(screen.getByLabelText('보관 장소 이름 *'), { target: { value: '베란다' } });
+    fireEvent.click(screen.getByRole('button', { name: '보관 장소 추가' }));
+
+    await waitFor(() => {
+      const veranda = useWineStore.getState().db!.locations.find((l) => l.zone === '베란다');
+      expect(veranda).toBeDefined();
+      const select = screen.getByLabelText('보관 위치') as HTMLSelectElement;
+      expect(select.value).toBe(veranda!.id);
+    });
+    unmount();
+
+    // MoveBottlePicker에서 [+ 새 장소 추가] -> 생성 후 즉시 병 이동
+    const bottle = useWineStore.getState().db!.bottles.find((b) => b.status === 'IN_STOCK')!;
+    const onCloseMove = vi.fn();
+    render(
+      <MoveBottlePicker
+        open
+        bottleId={bottle.id}
+        currentLocationId={bottle.locationId}
+        wineLabel="테스트 와인"
+        onClose={onCloseMove}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '새 장소 추가' }));
+    fireEvent.change(screen.getByLabelText('보관 장소 이름 *'), { target: { value: '창고' } });
+    fireEvent.click(screen.getByRole('button', { name: '장소 추가 후 바로 이동' }));
+
+    await waitFor(() => {
+      const warehouse = useWineStore.getState().db!.locations.find((l) => l.zone === '창고');
+      expect(warehouse).toBeDefined();
+      const movedBottle = useWineStore.getState().db!.bottles.find((b) => b.id === bottle.id);
+      expect(movedBottle?.locationId).toBe(warehouse!.id);
+    });
+  });
+
+  it('applies iOS-safe date input sizing classes on QuickConsumeModal date field', () => {
+    const demoDb = createDemoDatabase();
+    const wine = demoDb.wines[0];
+    const bottles = demoDb.bottles.filter((b) => b.wineId === wine.id && b.status === 'IN_STOCK');
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    render(
+      <QuickConsumeModal open wine={wine} bottles={bottles} onClose={vi.fn()} />,
+    );
+    const dateInput = screen.getByLabelText('소비일');
+    expect(dateInput.className).toContain('appearance-none');
+    expect(dateInput.className).toContain('min-w-0');
+    expect(dateInput.className).toContain('max-w-full');
   });
 });

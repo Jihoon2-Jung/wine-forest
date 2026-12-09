@@ -1,4 +1,4 @@
-import { MapPin, Wine } from 'lucide-react';
+import { Check, MapPin, Wine } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { BottleInstance, CellarLocation, WineMaster } from '@/types/schema';
 import { formatWineOrigin } from '@/services/domain/wineHelpers';
@@ -7,6 +7,7 @@ import { BottomSheet } from '@/components/common/BottomSheet';
 import { PriceText } from '@/components/common/PriceText';
 import { WineColorBadge } from '@/components/common/WineColorBadge';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
+import { CapacityStepper } from './AddLocationSheet';
 import { MoveBottlePicker } from './MoveBottlePicker';
 
 interface ShelfDetailDrawerProps {
@@ -21,6 +22,10 @@ export function ShelfDetailDrawer({
   onClose,
 }: ShelfDetailDrawerProps) {
   const db = useWineStore((s) => s.db);
+  const updateLocation = useWineStore((s) => s.updateLocation);
+
+  const [capacityDraft, setCapacityDraft] = useState(1);
+  const [savingCapacity, setSavingCapacity] = useState(false);
 
   const [consumeTarget, setConsumeTarget] = useState<{
     wine: WineMaster;
@@ -49,9 +54,24 @@ export function ShelfDetailDrawer({
   useEffect(() => {
     setConsumeTarget(null);
     setMoveTarget(null);
-  }, [open, location?.id, unassignedMode]);
+    setCapacityDraft(Math.max(1, location?.maxCapacity ?? 1));
+    setSavingCapacity(false);
+  }, [open, location?.id, location?.maxCapacity, unassignedMode]);
 
   if (!open) return null;
+
+  const currentCapacity = Math.max(1, location?.maxCapacity ?? 1);
+  const capacityDirty = Boolean(location && !unassignedMode && capacityDraft !== location.maxCapacity);
+
+  const handleSaveCapacity = async () => {
+    if (!location || savingCapacity || capacityDraft === location.maxCapacity) return;
+    setSavingCapacity(true);
+    try {
+      await updateLocation(location.id, { maxCapacity: Math.max(1, capacityDraft) });
+    } finally {
+      setSavingCapacity(false);
+    }
+  };
 
   const title = unassignedMode ? '미지정 보관 와인' : location!.displayName;
   const subtitle = unassignedMode
@@ -61,61 +81,94 @@ export function ShelfDetailDrawer({
   return (
     <>
       <BottomSheet open={open} onClose={onClose} title={title} subtitle={subtitle}>
-        {items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-subtle py-12 text-center text-xs text-secondary">
-            이 선반에는 현재 보관 중인 와인이 없습니다.
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {items.map(({ bottle, wine }) => (
-              <div
-                key={bottle.id}
-                className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/45 p-3"
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <WineColorBadge color={wine.color} />
-                    <span className="font-serif text-xs font-bold tabular-nums text-gold">
-                      {wine.vintage}
-                    </span>
-                    <span className="truncate text-sm font-bold text-primary">{wine.name}</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-secondary">
-                    <span>{formatWineOrigin(wine)}</span>
-                    <span>·</span>
-                    <span className="tabular-nums">{bottle.purchaseDate ?? '구입일 미상'}</span>
-                    <span>·</span>
-                    <PriceText value={bottle.purchasePrice} className="font-semibold text-primary" />
-                  </div>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setConsumeTarget({ wine, bottle })}
-                    className="inline-flex items-center gap-1 rounded-lg bg-burgundy/[0.12] px-2.5 py-1.5 text-xs font-bold text-burgundy hover:bg-burgundy hover:text-white"
-                  >
-                    <Wine className="h-3.5 w-3.5" />
-                    <span>소비</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMoveTarget({
-                        bottle,
-                        wineLabel: `${wine.name} (${wine.vintage})`,
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary hover:border-forest hover:text-forest"
-                  >
-                    <MapPin className="h-3.5 w-3.5" />
-                    <span>이동</span>
-                  </button>
+        <div className="space-y-3.5">
+          {!unassignedMode && location && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-subtle bg-elevated/55 px-3.5 py-2.5">
+              <div>
+                <div className="text-[11px] font-bold text-secondary">보관 수량 (정원)</div>
+                <div className="text-xs font-semibold tabular-nums text-primary">
+                  보유 <strong className="text-forest">{items.length}병</strong> / 정원{' '}
+                  <strong>{currentCapacity}병</strong>
                 </div>
               </div>
-            ))}
-          </div>
-        )}
+              <div className="flex items-center gap-1.5">
+                <CapacityStepper
+                  value={capacityDraft}
+                  onChange={setCapacityDraft}
+                  min={1}
+                  compact
+                  disabled={savingCapacity}
+                  ariaLabel="장소 보관 정원"
+                />
+                <button
+                  type="button"
+                  disabled={!capacityDirty || savingCapacity}
+                  onClick={() => void handleSaveCapacity()}
+                  className="inline-flex items-center gap-1 rounded-lg bg-forest px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>{savingCapacity ? '저장...' : '정원 저장'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {items.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-subtle py-12 text-center text-xs text-secondary">
+              이 선반에는 현재 보관 중인 와인이 없습니다.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {items.map(({ bottle, wine }) => (
+                <div
+                  key={bottle.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/45 p-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <WineColorBadge color={wine.color} />
+                      <span className="font-serif text-xs font-bold tabular-nums text-gold">
+                        {wine.vintage}
+                      </span>
+                      <span className="truncate text-sm font-bold text-primary">{wine.name}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-secondary">
+                      <span>{formatWineOrigin(wine)}</span>
+                      <span>·</span>
+                      <span className="tabular-nums">{bottle.purchaseDate ?? '구입일 미상'}</span>
+                      <span>·</span>
+                      <PriceText value={bottle.purchasePrice} className="font-semibold text-primary" />
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConsumeTarget({ wine, bottle })}
+                      className="inline-flex items-center gap-1 rounded-lg bg-burgundy/[0.12] px-2.5 py-1.5 text-xs font-bold text-burgundy hover:bg-burgundy hover:text-white"
+                    >
+                      <Wine className="h-3.5 w-3.5" />
+                      <span>소비</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMoveTarget({
+                          bottle,
+                          wineLabel: `${wine.name} (${wine.vintage})`,
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary hover:border-forest hover:text-forest"
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span>이동</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </BottomSheet>
 
       <QuickConsumeModal

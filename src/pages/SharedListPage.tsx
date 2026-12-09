@@ -330,16 +330,18 @@ export function SharedListPage() {
                 보낸 분께 필터 범위를 줄이거나 [텍스트 목록 복사]로 다시 요청해 보세요.
               </p>
             )}
-            <div className="mt-5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'Wine Forest 홈으로'}</span>
-              </button>
-            </div>
+            {hasLocalDb && (
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>내 셀러로 돌아가기</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -355,16 +357,18 @@ export function SharedListPage() {
             <p className="mt-2 text-xs leading-relaxed text-secondary">
               열람 기한({loadState.payload.expiresAt})이 지나 화면 표시가 종료되었습니다. 보낸 분에게 최신 공유 링크를 다시 요청해 주세요.
             </p>
-            <div className="mt-5 flex justify-center">
-              <button
-                type="button"
-                onClick={() => navigate('/')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{hasLocalDb ? '내 셀러로 돌아가기' : 'Wine Forest 홈으로'}</span>
-              </button>
-            </div>
+            {hasLocalDb && (
+              <div className="mt-5 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => navigate('/')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2.5 text-xs font-bold text-white hover:bg-forest-hover"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>내 셀러로 돌아가기</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -794,18 +798,6 @@ export function SharedListPage() {
             {/* 푸터 */}
             <footer className="mt-8 border-t border-subtle pt-5 text-center text-xs text-secondary">
               <p>본 페이지는 {readyPayload.generatedAt} 시점의 읽기 전용 스냅샷입니다.</p>
-              {!hasLocalDb && (
-                <p className="mt-1.5">
-                  나만의 와인 셀러를 관리해 보세요.{' '}
-                  <button
-                    type="button"
-                    onClick={() => navigate('/')}
-                    className="font-bold text-forest underline underline-offset-2 hover:text-forest-hover"
-                  >
-                    Wine Forest 시작하기
-                  </button>
-                </p>
-              )}
             </footer>
           </div>
         )}

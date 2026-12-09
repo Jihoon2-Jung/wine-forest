@@ -45,6 +45,7 @@ import {
 import { pickImageFile } from '@/services/media/photoPicker';
 import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
+import { AddLocationSheet } from '@/components/cellar/AddLocationSheet';
 import {
   getWineColorBorderCssVar,
   getWineColorCssVar,
@@ -174,6 +175,7 @@ export function QuickAddModal() {
   const [trackingManualOverride, setTrackingManualOverride] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [addLocationOpen, setAddLocationOpen] = useState(false);
 
   const trackingSinceDate = db?.metadata.trackingSinceDate ?? '2023-02-18';
 
@@ -249,6 +251,7 @@ export function QuickAddModal() {
 
   useEffect(() => {
     if (!isOpen) {
+      setAddLocationOpen(false);
       aiAbortRef.current?.abort();
       imageDownloadAbortRef.current?.abort();
       if (previewUrlRef.current) {
@@ -288,6 +291,7 @@ export function QuickAddModal() {
     setSelectedCandidateId(null);
 
     setErrorMsg(null);
+    setAddLocationOpen(false);
     setShowExtra(false);
     setTrackingManualOverride(false);
     const today = getTodayIsoDate();
@@ -692,6 +696,7 @@ export function QuickAddModal() {
   }, {});
 
   return (
+    <>
     <BottomSheet
       open={isOpen}
       onClose={closeQuickAdd}
@@ -1203,9 +1208,19 @@ export function QuickAddModal() {
 
         {/* 5. 보관 위치 */}
         <div className="space-y-1.5">
-          <label className="text-xs font-bold text-secondary" htmlFor="add-location">
-            보관 위치
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-bold text-secondary" htmlFor="add-location">
+              보관 위치
+            </label>
+            <button
+              type="button"
+              onClick={() => setAddLocationOpen(true)}
+              className="inline-flex items-center gap-1 rounded-lg border border-forest/40 bg-forest/[0.08] px-2 py-0.5 text-[11px] font-bold text-forest transition-colors hover:bg-forest/15"
+            >
+              <Plus className="h-3 w-3" />
+              <span>새 장소</span>
+            </button>
+          </div>
           <select
             id="add-location"
             value={locationId}
@@ -1236,7 +1251,7 @@ export function QuickAddModal() {
               type="date"
               value={purchaseDate}
               onChange={(e) => handlePurchaseDateChange(e.target.value)}
-              className="w-full rounded-xl border border-subtle bg-elevated px-3 py-2 text-sm tabular-nums text-primary focus:border-forest focus:outline-none"
+              className="block w-full min-w-0 max-w-full appearance-none rounded-xl border border-subtle bg-elevated px-3 py-2 text-left text-sm tabular-nums text-primary focus:border-forest focus:outline-none"
             />
           </div>
 
@@ -1430,5 +1445,14 @@ export function QuickAddModal() {
         </button>
       </form>
     </BottomSheet>
+
+    <AddLocationSheet
+      open={addLocationOpen}
+      onClose={() => setAddLocationOpen(false)}
+      onCreated={(created) => {
+        setLocationId(created.id);
+      }}
+    />
+    </>
   );
 }

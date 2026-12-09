@@ -316,7 +316,8 @@ interface WineStoreState {
       >
     >,
   ) => Promise<CommitResult>;
-  addLocation: (loc: Omit<CellarLocation, 'id'>) => Promise<void>;
+  addLocation: (loc: Omit<CellarLocation, 'id'>) => Promise<CellarLocation | null>;
+  addLocationsBatch: (locs: Array<Omit<CellarLocation, 'id'>>) => Promise<CellarLocation[]>;
   updateLocation: (id: string, patch: Partial<Omit<CellarLocation, 'id'>>) => Promise<void>;
   reorderLocations: (orderedIds: string[]) => Promise<void>;
   deleteLocation: (id: string) => Promise<void>;
@@ -1876,13 +1877,21 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
     addLocation: async (loc) => {
       const db = get().db;
-      if (!db) return;
+      if (!db) return null;
       const zone = loc.zone.trim();
       const shelf = loc.shelf.trim();
       const displayName = loc.displayName.trim();
       if (!zone || !shelf || !displayName) {
-        get().showToast('구역, 선반명, 표시 이름은 비워둘 수 없습니다.', 'warning');
-        return;
+        get().showToast('보관 장소, 선반명, 표시 이름은 비워둘 수 없습니다.', 'warning');
+        return null;
+      }
+      const dupKey = `${zone.toLowerCase()}::${shelf.toLowerCase()}`;
+      const hasDup = db.locations.some(
+        (l) => `${l.zone.trim().toLowerCase()}::${l.shelf.trim().toLowerCase()}` === dupKey,
+      );
+      if (hasDup) {
+        get().showToast(`이미 동일한 보관 장소('${displayName}')가 등록되어 있습니다.`, 'warning');
+        return null;
       }
       const newLoc: CellarLocation = {
         ...loc,
@@ -1890,30 +1899,95 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         zone,
         shelf,
         displayName,
-        maxCapacity: Math.max(0, Math.round(loc.maxCapacity)),
+        maxCapacity: Math.max(1, Math.round(Number(loc.maxCapacity) || 1)),
         sortOrder: Math.round(loc.sortOrder),
       };
-      await commitMutation(
+      const res = await commitMutation(
         { ...db, locations: [...db.locations, newLoc] },
-        `선반 '${newLoc.displayName}'을 추가했습니다.`,
+        `보관 장소 '${newLoc.displayName}'을 추가했습니다.`,
       );
+      return res === 'invalid' ? null : newLoc;
+    },
+
+    addLocationsBatch: async (locs) => {
+      const db = get().db;
+      if (!db || locs.length === 0) return [];
+      const seenKeys = new Set(
+        db.locations.map((l) => `${l.zone.trim().toLowerCase()}::${l.shelf.trim().toLowerCase()}`),
+      );
+      const created: CellarLocation[] = [];
+      let nextOrder = db.locations.reduce((m, l) => Math.max(m, l.sortOrder), 0) + 1;
+
+      for (const loc of locs) {
+        const zone = loc.zone.trim();
+        const shelf = loc.shelf.trim();
+        const displayName = loc.displayName.trim();
+        if (!zone || !shelf || !displayName) continue;
+        const key = `${zone.toLowerCase()}::${shelf.toLowerCase()}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        created.push({
+          ...loc,
+          id: `loc_${generateId().slice(0, 8)}`,
+          zone,
+          shelf,
+          displayName,
+          maxCapacity: Math.max(1, Math.round(Number(loc.maxCapacity) || 1)),
+          sortOrder: Number.isFinite(loc.sortOrder) && loc.sortOrder > 0 ? Math.round(loc.sortOrder) : nextOrder,
+        });
+        nextOrder += 1;
+      }
+
+      if (created.length === 0) {
+        get().showToast('추가할 새 보관 장소가 없거나 이미 모두 등록되어 있습니다.', 'warning');
+        return [];
+      }
+
+      const toastMsg =
+        created.length === 1
+          ? `보관 장소 '${created[0].displayName}'을 추가했습니다.`
+          : `'${created[0].zone}' 보관 선반 ${created.length}칸을 추가했습니다.`;
+      const res = await commitMutation(
+        { ...db, locations: [...db.locations, ...created] },
+        toastMsg,
+      );
+      return res === 'invalid' ? [] : created;
     },
 
     updateLocation: async (id, patch) => {
       const db = get().db;
       if (!db) return;
+      const target = db.locations.find((l) => l.id === id);
+      if (!target) return;
       const sanitized: Partial<Omit<CellarLocation, 'id'>> = {
         ...patch,
         ...(patch.zone !== undefined ? { zone: patch.zone.trim() } : {}),
         ...(patch.shelf !== undefined ? { shelf: patch.shelf.trim() } : {}),
         ...(patch.displayName !== undefined ? { displayName: patch.displayName.trim() } : {}),
         ...(patch.maxCapacity !== undefined
-          ? { maxCapacity: Math.max(0, Math.round(patch.maxCapacity)) }
+          ? { maxCapacity: Math.max(1, Math.round(Number(patch.maxCapacity) || 1)) }
           : {}),
         ...(patch.sortOrder !== undefined ? { sortOrder: Math.round(patch.sortOrder) } : {}),
       };
+      const nextZone = (sanitized.zone ?? target.zone).trim();
+      const nextShelf = (sanitized.shelf ?? target.shelf).trim();
+      const nextDisplay = (sanitized.displayName ?? target.displayName).trim();
+      if (!nextZone || !nextShelf || !nextDisplay) {
+        get().showToast('보관 장소, 선반명, 표시 이름은 비워둘 수 없습니다.', 'warning');
+        return;
+      }
+      const dupKey = `${nextZone.toLowerCase()}::${nextShelf.toLowerCase()}`;
+      const hasDup = db.locations.some(
+        (l) =>
+          l.id !== id &&
+          `${l.zone.trim().toLowerCase()}::${l.shelf.trim().toLowerCase()}` === dupKey,
+      );
+      if (hasDup) {
+        get().showToast(`이미 동일한 보관 장소('${nextDisplay}')가 존재합니다.`, 'warning');
+        return;
+      }
       const nextLocations = db.locations.map((l) => (l.id === id ? { ...l, ...sanitized } : l));
-      await commitMutation({ ...db, locations: nextLocations }, '선반 정보를 수정했습니다.');
+      await commitMutation({ ...db, locations: nextLocations }, '보관 장소 정보를 수정했습니다.');
     },
 
     reorderLocations: async (orderedIds) => {
