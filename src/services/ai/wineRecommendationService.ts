@@ -1,5 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { WINE_COLORS, type WineColor } from '@/types/schema';
+import { normalizeGrapeList, parseGrapesTextInput } from '@/services/domain/grapeDictionary';
 import {
   DEFAULT_GEMINI_MODEL,
   hasGeminiConfigured,
@@ -15,6 +16,7 @@ export interface WineRecommendationRequest {
   region?: string;
   subRegion?: string;
   producer?: string;
+  grapes?: string[];
 }
 
 export interface WineAiRecommendation {
@@ -26,6 +28,7 @@ export interface WineAiRecommendation {
   subRegion?: string;
   color?: WineColor;
   producer?: string;
+  grapes?: string[];
   sources: Array<{ title: string; uri: string }>;
 }
 
@@ -177,6 +180,24 @@ function parseWineColor(value: unknown): WineColor | undefined {
   if (upper === 'SPARKLING' || upper === 'CHAMPAGNE' || upper === '스파클링') return 'SP';
   if (upper === 'SWEET' || upper === 'FORTIFIED' || upper === '스위트') return 'SW';
   if (upper === 'ROSE' || upper === 'ROSÉ' || upper === '로제') return 'RO';
+  return undefined;
+}
+
+function parseGrapesField(value: unknown): string[] | undefined {
+  if (Array.isArray(value)) {
+    const rawItems = value
+      .filter((item): item is string => typeof item === 'string')
+      .map((s) => s.trim())
+      .filter((s) => Boolean(s) && s.toLowerCase() !== 'null' && s.toLowerCase() !== 'none');
+    return normalizeGrapeList(rawItems);
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.toLowerCase() === 'null' || trimmed.toLowerCase() === 'none') {
+      return undefined;
+    }
+    return normalizeGrapeList(parseGrapesTextInput(trimmed));
+  }
   return undefined;
 }
 
@@ -364,12 +385,13 @@ function buildGeminiPrompt(req: WineRecommendationRequest): string {
     req.country ? `국가 힌트: ${req.country}` : null,
     req.region ? `지역 힌트: ${req.region}` : null,
     req.subRegion ? `세부지역 힌트: ${req.subRegion}` : null,
+    req.grapes && req.grapes.length > 0 ? `품종 힌트: ${req.grapes.join(', ')}` : null,
   ]
     .filter(Boolean)
     .join(', ');
 
   return [
-    '당신은 전문 소믈리에입니다. Google 검색 결과를 근거로 아래 와인의 정확한 산지, 색상, 생산자, 그리고 Wine Spectator / Robert Parker / CellarTracker 합의 수준의 적정 음용 시기(drinking window)를 추천하세요.',
+    '당신은 전문 소믈리에입니다. Google 검색 결과를 근거로 아래 와인의 정확한 산지, 색상, 생산자, 포도 품종, 그리고 Wine Spectator / Robert Parker / CellarTracker 합의 수준의 적정 음용 시기(drinking window)를 추천하세요.',
     `와인명: ${req.name.trim()}`,
     `빈티지: ${cleanVintage}`,
     contextHints ? `참고 정보: ${contextHints}` : null,
@@ -383,7 +405,8 @@ function buildGeminiPrompt(req: WineRecommendationRequest): string {
     '  "country": "한국어 국가명 (예: 프랑스, 이탈리아, 미국, 독일, 스페인, 호주, 칠레)",',
     '  "region": "한국어 대분류 지역명 (예: 부르고뉴, 보르도, 상파뉴, 론, 루아르, 알자스, 토스카나, 피에몬테, 나파, 소노마, 모젤, 리오하; VDF 등 국가급은 국가명과 동일)",',
     '  "subRegion": "한국어 세부지역/마을/밭 (예: 에세죠, 본 로마네, 샹볼 뮈지니, 쥬브레 샹베르탱, 볼네, 뫼르소, 샤블리, 뽀이약, 마고, 생줄리앙, 생테스테프, 볼게리, 바롤로, 오크빌; 해당 없으면 빈 문자열)",',
-    '  "producer": "생산자명 (확실하지 않으면 빈 문자열)"',
+    '  "producer": "생산자명 (확실하지 않으면 빈 문자열)",',
+    '  "grapes": ["한국어 표준 품종명 배열 (주품종을 반드시 첫 번째에 배치, 단일 품종이면 1개, 블렌드이면 비중순 최대 5개; 예: [\\"카베르네 소비뇽\\", \\"메를로\\", \\"프티 베르도\\"], [\\"피노 누아\\"], [\\"샤르도네\\"], [\\"네비올로\\"], [\\"산지오베제\\"], [\\"시라\\"], [\\"소비뇽 블랑\\"], [\\"리슬링\\"]; 불확실하면 빈 배열)"]',
     '}',
   ]
     .filter((line): line is string => line !== null)
@@ -523,6 +546,7 @@ export async function recommendWineWithGemini(
   const region = parseCleanText(parsed.region, 40);
   const subRegion = parseCleanText(parsed.subRegion, 50);
   const producer = parseCleanText(parsed.producer, 80);
+  const grapes = parseGrapesField(parsed.grapes);
   const reason =
     parseCleanText(parsed.reason, 120) ??
     (start && end ? `Google 검색 기반 추천 (${start}~${end})` : 'Google 검색 기반 와인 정보 추천');
@@ -536,6 +560,7 @@ export async function recommendWineWithGemini(
     subRegion: subRegion && subRegion !== region && subRegion !== country ? subRegion : undefined,
     color,
     producer,
+    grapes,
     sources,
   };
 }

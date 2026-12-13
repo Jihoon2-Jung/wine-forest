@@ -9,6 +9,7 @@ export interface WineMaster {
   region: string; // 2단계: 지역 (예: '부르고뉴', '보르도', '토스카나', VDF 등은 '프랑스')
   subRegion?: string; // 3단계: 세부지역 — 마을·밭·프리미어/그랑크뤼 (예: '에세죠', '생줄리앙', '볼게리', 상위에서 끝나면 생략)
   color: WineColor; // R | W | SP | SW(주정강화 포함) | RO
+  grapes?: string[]; // 품종 배열 (주품종 우선 순서, 예: ['카베르네 소비뇽', '메를로', '프티 베르도'])
   vintage: string; // '2019' 등 4자리 연도 또는 'NV'
   bottleSizeMl: number; // 기본값 750 (375, 500, 1500 등)
   // --- Phase 2 예약 필드 (1차에서는 유지·보존만 수행, UI 미노출) ---

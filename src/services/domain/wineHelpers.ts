@@ -67,6 +67,37 @@ export function findRepresentativeGroupLabelId(
   return bestId;
 }
 
+/**
+ * 동일 (와인명, 색상) 그룹에서 가장 많은 빈티지가 공유 중인 대표 품종 배열 반환.
+ * - 새 빈티지 입고 시 품종을 비워두면 기존 형제 빈티지의 품종을 자연스럽게 상속
+ */
+export function findRepresentativeGroupGrapes(
+  wines: readonly Pick<WineMaster, 'name' | 'color' | 'grapes'>[],
+  labelGroupKey?: string,
+): string[] | undefined {
+  const counts = new Map<string, { grapes: string[]; count: number }>();
+  for (const w of wines) {
+    if (!w.grapes || w.grapes.length === 0) continue;
+    if (labelGroupKey !== undefined && buildWineLabelGroupKey(w) !== labelGroupKey) continue;
+    const sig = w.grapes.join('|');
+    const existing = counts.get(sig);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      counts.set(sig, { grapes: [...w.grapes], count: 1 });
+    }
+  }
+  let best: string[] | undefined;
+  let bestCount = 0;
+  for (const entry of counts.values()) {
+    if (entry.count > bestCount) {
+      best = entry.grapes;
+      bestCount = entry.count;
+    }
+  }
+  return best;
+}
+
 export function findMatchingWineMaster(
   wines: WineMaster[],
   params: {

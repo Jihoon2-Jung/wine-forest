@@ -1414,7 +1414,7 @@ describe('Inventory Mobile UI Overhaul — Bottom Sheet Filter, Badge-Diet Card,
     render(<InventoryPage />);
 
     // 검색창 축약 플레이스홀더 및 빠른 칩 1줄 표시, 상세 필터(국가 등)는 초기 미노출
-    expect(screen.getByPlaceholderText('와인명, 지역, 보관 위치 검색')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('와인명, 품종, 지역, 보관 위치 검색')).toBeInTheDocument();
     expect(screen.getByText('지금 적기')).toBeInTheDocument();
     expect(screen.queryByLabelText('국가 필터')).not.toBeInTheDocument();
 

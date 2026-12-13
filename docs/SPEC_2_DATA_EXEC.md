@@ -20,6 +20,7 @@ export interface WineMaster {
   region: string;                  // 2단계: 지역 (예: '부르고뉴', '보르도', '토스카나', VDF 등은 '프랑스')
   subRegion?: string;              // 3단계: 세부지역 — 마을·밭·프리미어/그랑크뤼 (예: '에세죠', '생줄리앙', '볼게리', 상위에서 끝나면 생략)
   color: WineColor;                // R | W | SP | SW(주정강화 포함) | RO
+  grapes?: string[];               // 품종 배열 (주품종 우선 순서, 최대 12개, 예: ['카베르네 소비뇽', '메를로', '프티 베르도'])
   vintage: string;                 // '2019' 등 4자리 연도 또는 'NV'
   bottleSizeMl: number;            // 기본값 750 (375, 500, 1500 등)
   // --- Phase 2 예약 필드 (1차에서는 유지·보존만 수행, UI 미노출) ---
@@ -215,13 +216,14 @@ wine-forest/
 │   ├── bottle_cutout_tool.py       # 다중 와인 보틀 누끼 분할 · 하이브리드 1-B OCR · 127.0.0.1 4-탭 리뷰 서버
 │   ├── instagram_review_importer.py # 인스타그램 와인 후기·별점 오프라인 파서 · 외부 AI 프롬프트 생성기 · 로컬 검수 서버
 │   ├── update_drinking_windows.py  # Gemini + Google Search Grounding 기반 전체 와인 음용 적기 일괄 재산출 스크립트 (외부 ../wine_db 격리)
+│   ├── update_grapes.py            # 전체 와인 품종(grapes) 일괄 산출·정규화 스크립트 (무료 Gemini 채팅 복붙 배치 + API 자동 모드 지원, 외부 ../wine_db 격리)
 │   ├── mac_vision_ocr.swift        # macOS VNRecognizeTextRequest 배치 OCR CLI 헬퍼
 │   └── requirements_cutout.txt     # 보틀 누끼 도구 전용 가상환경(rembg, onnxruntime, Pillow, numpy, scipy, pillow-heif)
 ├── src/
 │   ├── components/
 │   │   ├── common/                 # PriceText(FxNoteText·MemoText 포함), WineColorBadge, WineThumbnail, StarRating, PhotoLightbox, BottomSheet(공용 모달 스택), ConfirmDialog, ConflictModal, SyncBadge, ToastBar
 │   │   ├── layout/                 # AppShell, TopHeader, BottomNav, DesktopSidebar, FabButton
-│   │   ├── wines/                  # WineGroupCard, WineDetailSheet, WineLabelReplaceSheet, BottleRow, FilterBar, QuickAddModal, QuickConsumeModal, ShareListModal
+│   │   ├── wines/                  # WineGroupCard, WineDetailSheet, WineLabelReplaceSheet, GrapeField(GrapeDisplayBadge·GrapeInputSection), BottleRow, FilterBar, QuickAddModal, QuickConsumeModal, ShareListModal
 │   │   ├── cellar/                 # AddLocationSheet(CapacityStepper 포함), ShelfCard, ShelfDetailDrawer, MoveBottlePicker, ShelfConfigModal (배치도는 CellarMapPage 통합)
 │   │   ├── history/                # HistoryCard (월별 타임라인·평점 정렬·더보기는 HistoryPage 통합)
 │   │   ├── settings/               # AiRecommendationSettingsCard (완전 무서버 BYOK Gemini · Serper.dev 설정)
@@ -243,7 +245,8 @@ wine-forest/
 │   │   ├── share/
 │   │   │   └── shareCodec.ts       # 무서버 공유 스냅샷 빌더, WireV1, deflate-raw/Base64URL, 512KB 상한·Zod 디코더, 텍스트 포맷터
 │   │   ├── domain/
-│   │   │   ├── wineHelpers.ts      # 4중 키 매칭, 3단계 산지 포맷, 음용 적기 판정, FIFO/빈티지 정렬
+│   │   │   ├── wineHelpers.ts      # 4중 키 매칭, 3단계 산지 포맷, 형제 빈티지 라벨·품종 상속, 음용 적기 판정, FIFO/빈티지 정렬
+│   │   │   ├── grapeDictionary.ts  # 한국어 표준 품종 사전(80+종), 한/영/약어·순수 알파벳(악센트 무시) 정규화·별칭 검색, 블렌딩 주품종 요약 포매터
 │   │   │   └── drinkingWindowEstimator.ts # 지역·등급·색상·빈티지 작황 기반 음용 적기 자동 추천 엔진
 │   │   ├── media/
 │   │   │   ├── imageProcessor.ts   # 브라우저 Canvas 리사이징 & WebP/JPEG 압축
@@ -357,7 +360,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단) 100% 통과 (**11 suites / 111 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
+- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단, 품종 사전·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천) 100% 통과 (**12 suites / 121 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
 - [x] `npm run build` TypeScript/Vite 에러 및 경고 없이 완료, PWA 서비스워커(`dist/sw.js`) 정상 생성
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)

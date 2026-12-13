@@ -29,6 +29,7 @@ export const wineMasterSchema = z
     region: z.string().min(1),
     subRegion: z.string().optional(),
     color: wineColorSchema,
+    grapes: z.array(z.string().min(1).max(60)).max(12).optional(),
     vintage: z.string().regex(vintageRegex, '빈티지는 4자리 연도 또는 NV여야 합니다'),
     bottleSizeMl: z.number().int().positive(),
     labelImageFileId: z.string().nullable().optional(),

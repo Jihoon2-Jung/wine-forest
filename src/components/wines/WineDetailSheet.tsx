@@ -13,6 +13,7 @@ import {
   sortBottlesFifo,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
+import { PRESET_GRAPES } from '@/services/domain/grapeDictionary';
 import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -23,6 +24,7 @@ import { WineColorBadge } from '@/components/common/WineColorBadge';
 import { WineThumbnail } from '@/components/common/WineThumbnail';
 import { MoveBottlePicker } from '@/components/cellar/MoveBottlePicker';
 import { BottleRow } from './BottleRow';
+import { GrapeDisplayBadge, GrapeInputSection } from './GrapeField';
 import { QuickConsumeModal } from './QuickConsumeModal';
 import { WineLabelReplaceSheet } from './WineLabelReplaceSheet';
 
@@ -62,6 +64,8 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
   const [draftSizeMlStr, setDraftSizeMlStr] = useState('750');
   const [draftDwStart, setDraftDwStart] = useState('');
   const [draftDwEnd, setDraftDwEnd] = useState('');
+  const [draftGrapes, setDraftGrapes] = useState<string[]>([]);
+  const [applyGrapesToGroup, setApplyGrapesToGroup] = useState(false);
   const [masterError, setMasterError] = useState<string | null>(null);
   const [savingMaster, setSavingMaster] = useState(false);
   const [confirmState, setConfirmState] = useState<{
@@ -84,7 +88,14 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
     setConfirmState(null);
     setLabelReplaceOpen(false);
     setLabelDeleteScopeOpen(false);
+    setApplyGrapesToGroup(false);
   }, [wineId]);
+
+  const grapeCandidates = useMemo(() => {
+    const set = new Set<string>(PRESET_GRAPES);
+    db?.wines.forEach((w) => w.grapes?.forEach((g) => set.add(g)));
+    return [...set];
+  }, [db]);
 
   const locationMap = useMemo(
     () => new Map(db?.locations.map((l) => [l.id, l.displayName]) ?? []),
@@ -162,6 +173,8 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
     setDraftSizeMlStr(String(wine.bottleSizeMl));
     setDraftDwStart(wine.drinkingWindowStart ? String(wine.drinkingWindowStart) : '');
     setDraftDwEnd(wine.drinkingWindowEnd ? String(wine.drinkingWindowEnd) : '');
+    setDraftGrapes(wine.grapes ? [...wine.grapes] : []);
+    setApplyGrapesToGroup(false);
     setMasterError(null);
     setEditingMaster(true);
   };
@@ -197,6 +210,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
       subRegion: draftSubRegion.trim() || undefined,
       vintage: draftVintage.trim().toUpperCase(),
       color: draftColor,
+      grapes: draftGrapes,
       bottleSizeMl: parsedSizeMl,
       drinkingWindowStart: parsedStart,
       drinkingWindowEnd: parsedEnd,
@@ -225,7 +239,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
 
     setSavingMaster(true);
     try {
-      await updateWineMaster(wine.id, nextPatch);
+      await updateWineMaster(wine.id, nextPatch, null, { applyGrapesToGroup });
       setEditingMaster(false);
     } finally {
       setSavingMaster(false);
@@ -365,6 +379,8 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 {wine.producer ? ` · ${wine.producer}` : ''}
               </div>
 
+              <GrapeDisplayBadge grapes={wine.grapes} resetKey={wine.id} labelPrefix="품종" />
+
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="button"
@@ -466,6 +482,30 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                 placeholder="생산자 (선택)"
                 className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary"
               />
+              <div className="space-y-1.5">
+                <GrapeInputSection
+                  grapes={draftGrapes}
+                  onChange={setDraftGrapes}
+                  suggestions={grapeCandidates}
+                  inputId="edit-wine-grapes"
+                  datalistId="edit-wine-grapes-suggestions"
+                  compact
+                  resetKey={`${wine.id}-${editingMaster ? 'open' : 'closed'}`}
+                />
+                {labelGroupInfo.siblingsCount > 1 && (
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={applyGrapesToGroup}
+                      onChange={(e) => setApplyGrapesToGroup(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-forest"
+                    />
+                    <span>
+                      같은 와인의 다른 빈티지({labelGroupInfo.siblingsCount - 1}개)에도 품종 함께 적용
+                    </span>
+                  </label>
+                )}
+              </div>
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-secondary">음용 적기 (시작 ~ 종료연도)</span>

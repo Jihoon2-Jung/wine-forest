@@ -38,12 +38,13 @@ export function FilterBar({ resultCount }: FilterBarProps) {
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
 
-  const { countryCounts, regionCounts, subRegionCounts, zones } = useMemo(() => {
+  const { countryCounts, regionCounts, subRegionCounts, grapeCounts, zones } = useMemo(() => {
     if (!db) {
       return {
         countryCounts: [] as Array<[string, number]>,
         regionCounts: [] as Array<[string, number]>,
         subRegionCounts: [] as Array<[string, number]>,
+        grapeCounts: [] as Array<[string, number]>,
         zones: [] as string[],
       };
     }
@@ -52,6 +53,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
     const cMap = new Map<string, number>();
     const rMap = new Map<string, number>();
     const srMap = new Map<string, number>();
+    const gMap = new Map<string, number>();
 
     for (const b of db.bottles) {
       if (!filters.includeOutOfStock && b.status !== 'IN_STOCK') continue;
@@ -71,6 +73,17 @@ export function FilterBar({ resultCount }: FilterBarProps) {
       ) {
         srMap.set(w.subRegion, (srMap.get(w.subRegion) ?? 0) + 1);
       }
+
+      if (w.grapes && w.grapes.length > 0) {
+        if (filters.grapePrimaryOnly) {
+          const primary = w.grapes[0];
+          if (primary) gMap.set(primary, (gMap.get(primary) ?? 0) + 1);
+        } else {
+          for (const grape of w.grapes) {
+            gMap.set(grape, (gMap.get(grape) ?? 0) + 1);
+          }
+        }
+      }
     }
 
     const zoneSet = new Set<string>();
@@ -85,9 +98,10 @@ export function FilterBar({ resultCount }: FilterBarProps) {
       countryCounts: [...cMap.entries()].sort(byCountThenName),
       regionCounts: [...rMap.entries()].sort(byCountThenName),
       subRegionCounts: [...srMap.entries()].sort(byCountThenName),
+      grapeCounts: [...gMap.entries()].sort(byCountThenName),
       zones: [...zoneSet],
     };
-  }, [db, filters.country, filters.region, filters.includeOutOfStock]);
+  }, [db, filters.country, filters.region, filters.includeOutOfStock, filters.grapePrimaryOnly]);
 
   const toggleColor = (color: WineColor) => {
     const exists = filters.colors.includes(color);
@@ -102,6 +116,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
     (filters.country ? 1 : 0) +
     (filters.region ? 1 : 0) +
     (filters.subRegion ? 1 : 0) +
+    (filters.grape ? 1 : 0) +
     (filters.zone ? 1 : 0) +
     (filters.drinkingWindow && filters.drinkingWindow !== 'ready_now' ? 1 : 0) +
     (filters.ratingFilter !== 'ALL' ? 1 : 0) +
@@ -124,7 +139,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
             type="search"
             value={filters.query}
             onChange={(e) => setFilters({ query: e.target.value })}
-            placeholder="와인명, 지역, 보관 위치 검색"
+            placeholder="와인명, 품종, 지역, 보관 위치 검색"
             className="w-full rounded-2xl border border-subtle bg-surface py-2.5 pl-10 pr-9 text-base text-primary shadow-card placeholder:text-secondary/70 focus:border-forest focus:outline-none sm:text-sm"
           />
           {filters.query && (
@@ -253,7 +268,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
         subtitle={
           detailFilterCount > 0
             ? `상세 조건 ${detailFilterCount}개 적용 중`
-            : '산지 · 보관 위치 · 음용 적기 · 평점 조건을 선택하세요'
+            : '산지 · 품종 · 보관 위치 · 음용 적기 · 평점 조건을 선택하세요'
         }
         maxWidthClass="md:max-w-lg"
         footer={
@@ -392,6 +407,50 @@ export function FilterBar({ resultCount }: FilterBarProps) {
                   </button>
                 ))}
               </div>
+            )}
+          </div>
+
+          {/* 품종 필터 */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="filter-grape" className="text-xs font-bold text-secondary">
+                품종
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-secondary">
+                <input
+                  type="checkbox"
+                  checked={filters.grapePrimaryOnly}
+                  onChange={(e) => setFilters({ grapePrimaryOnly: e.target.checked })}
+                  className="h-3.5 w-3.5 rounded accent-forest"
+                />
+                <span>주품종만 일치</span>
+              </label>
+            </div>
+            <select
+              id="filter-grape"
+              aria-label="품종 필터"
+              value={filters.grape}
+              onChange={(e) => setFilters({ grape: e.target.value })}
+              className={`w-full rounded-xl border px-3 py-2.5 text-xs font-semibold tabular-nums focus:border-forest focus:outline-none ${
+                filters.grape
+                  ? 'border-forest bg-forest/10 text-forest'
+                  : 'border-subtle bg-elevated text-primary'
+              }`}
+            >
+              <option value="">품종: 전체</option>
+              {filters.grape && !grapeCounts.some(([g]) => g === filters.grape) && (
+                <option value={filters.grape}>{filters.grape} (0)</option>
+              )}
+              {grapeCounts.map(([grape, cnt]) => (
+                <option key={grape} value={grape}>
+                  {grape} ({cnt})
+                </option>
+              ))}
+            </select>
+            {grapeCounts.length === 0 && (
+              <p className="text-[11px] text-secondary">
+                품종이 등록된 와인이 아직 없습니다. 입고 또는 상세 수정에서 품종을 입력해 보세요.
+              </p>
             )}
           </div>
 

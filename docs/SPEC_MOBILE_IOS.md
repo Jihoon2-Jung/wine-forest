@@ -1,7 +1,7 @@
 # JH Wine Forest — 모바일(iOS 중심 + 공통/Android 선행) 개발 작업지시서 (`SPEC_MOBILE_IOS.md`)
 
 > **문서 안내:** 본 문서는 [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)의 세부 실행 명세서입니다.
-> - **상태:** **M1~M6 완료 + iOS·Android 전수 감사 안정화 패치 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp` iOS 타임아웃 보정 · 기존 와인 AI 라벨 교체) · iOS/Android WebView 뷰포트 줌 잠금 · `PhotoLightbox` 핀치/드래그/더블탭 줌 & Ghost-Click 차단 · `BottomSheet` 3중 배경 스크롤 차단 · iOS 오프라인 `NETWORK_ERROR` 세션 보존 · 동기화 무결성 보강 · 앱 표시명 `Wine Forest` 통일 · 입고 기본 보관 위치(`거실`) 및 설정 아코디언 · iOS 날짜 입력 보정 · 보관 장소 추가/정원 스텝퍼 완료 (2026-12-10 · `11개 스위트 / 111개 테스트` 통과)**
+> - **상태:** **M1~M6 완료 + iOS·Android 전수 감사 안정화 패치 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp` iOS 타임아웃 보정 · 기존 와인 AI 라벨 교체) · iOS/Android WebView 뷰포트 줌 잠금 · `PhotoLightbox` 핀치/드래그/더블탭 줌 & Ghost-Click 차단 · `BottomSheet` 3중 배경 스크롤 차단 · iOS 오프라인 `NETWORK_ERROR` 세션 보존 · 동기화 무결성 보강 · 앱 표시명 `Wine Forest` 통일 · 입고 기본 보관 위치(`거실`) 및 설정 아코디언 · iOS 날짜 입력 보정 · 보관 장소 추가/정원 스텝퍼 · 포도 품종(`grapes`) 검색/필터/AI 추천 완료 (2026-12-13 · `12개 스위트 / 121개 테스트` 통과)**
 > Mac 환경에서 **공통 코드(`src/`) 리팩토링, iOS 네이티브(`ios/`) 구현, Android 선행 스캐폴딩(`android/`) 작성**까지 누락 없이 구현·검증할 수 있도록 상세 지침을 제공합니다.
 > Windows PC에서의 Android Keystore 생성 및 빌드는 [GUIDE_WIN_ANDROID.md](./GUIDE_WIN_ANDROID.md)로 이어집니다.
 

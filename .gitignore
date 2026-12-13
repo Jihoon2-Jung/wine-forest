@@ -37,6 +37,10 @@ venv/
 wine_db*.json
 dw_checkpoint*.json
 dw_review_report*.csv
+grapes_checkpoint*.json
+grapes_review_report*.csv
+grapes_prompt_batch_*.txt
+grapes_chat_*/
 wine_db/
 local_data/
 migration_review*.md

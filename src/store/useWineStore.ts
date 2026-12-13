@@ -23,6 +23,7 @@ import { exportJsonWithNativeShare, syncStatusBar } from '@/services/native/nati
 import {
   buildWineLabelGroupKey,
   findMatchingWineMaster,
+  findRepresentativeGroupGrapes,
   findRepresentativeGroupLabelId,
   formatBackupDateTimeStamp,
   generateId,
@@ -30,6 +31,7 @@ import {
   shouldIncludeInTrackingSince,
   type RatingFilterKey,
 } from '@/services/domain/wineHelpers';
+import { normalizeGrapeList } from '@/services/domain/grapeDictionary';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { createDemoDatabase, createEmptyDatabase } from '@/services/storage/defaultTemplates';
 import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
@@ -83,6 +85,8 @@ export interface InventoryFilters {
   country: string; // '' = 전체
   region: string; // '' = 전체
   subRegion: string; // '' = 전체
+  grape: string; // '' = 전체
+  grapePrimaryOnly: boolean; // false = 블렌드 포함(3-A), true = 주품종만 일치
   zone: string; // '' = 전체, '__UNASSIGNED__' = 미지정
   drinkingWindow: DrinkingWindowFilter;
   ratingFilter: RatingFilterKey;
@@ -108,6 +112,7 @@ export interface AddBottlesInput {
   region: string;
   subRegion?: string;
   color: WineColor;
+  grapes?: string[];
   vintage: string;
   bottleSizeMl: number;
   quantity: number;
@@ -238,6 +243,8 @@ const DEFAULT_FILTERS: InventoryFilters = {
   country: '',
   region: '',
   subRegion: '',
+  grape: '',
+  grapePrimaryOnly: false,
   zone: '',
   drinkingWindow: '',
   ratingFilter: 'ALL',
@@ -301,6 +308,7 @@ interface WineStoreState {
     wineId: string,
     patch: Partial<Omit<WineMaster, 'id' | 'createdAt'>>,
     mergeTargetWineId?: string | null,
+    options?: { applyGrapesToGroup?: boolean },
   ) => Promise<void>;
   updateBottle: (bottleId: string, patch: Partial<Omit<BottleInstance, 'id' | 'wineId' | 'createdAt'>>) => Promise<void>;
   deleteBottle: (bottleId: string) => Promise<void>;
@@ -1528,6 +1536,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       const trimmedCountry = input.country.trim() || '미분류';
       const trimmedRegion = input.region.trim() || trimmedCountry;
       const trimmedSubRegion = input.subRegion?.trim() || undefined;
+      const normalizedGrapes = normalizeGrapeList(input.grapes);
       const vintage = input.vintage.trim().toUpperCase() || 'NV';
       const sizeMl = input.bottleSizeMl || 750;
       const qty = Math.max(1, Math.floor(input.quantity));
@@ -1544,18 +1553,27 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
       if (existingMaster) {
         wineId = existingMaster.id;
-        // 기존 마스터에 음용 적기가 비어 있고 새로 입력되었으면 함께 업데이트
-        if (
+        // 기존 마스터에 음용 적기 또는 품종이 비어 있고 새로 입력되었으면 함께 보완
+        const shouldFillDw =
           (input.drinkingWindowStart != null || input.drinkingWindowEnd != null) &&
           existingMaster.drinkingWindowStart == null &&
-          existingMaster.drinkingWindowEnd == null
-        ) {
+          existingMaster.drinkingWindowEnd == null;
+        const shouldFillGrapes =
+          Boolean(normalizedGrapes?.length) &&
+          (!existingMaster.grapes || existingMaster.grapes.length === 0);
+
+        if (shouldFillDw || shouldFillGrapes) {
           nextWines = db.wines.map((w) =>
             w.id === existingMaster.id
               ? {
                   ...w,
-                  drinkingWindowStart: input.drinkingWindowStart ?? null,
-                  drinkingWindowEnd: input.drinkingWindowEnd ?? null,
+                  ...(shouldFillDw
+                    ? {
+                        drinkingWindowStart: input.drinkingWindowStart ?? null,
+                        drinkingWindowEnd: input.drinkingWindowEnd ?? null,
+                      }
+                    : {}),
+                  ...(shouldFillGrapes ? { grapes: normalizedGrapes } : {}),
                   updatedAt: now,
                 }
               : w,
@@ -1563,9 +1581,11 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         }
       } else {
         wineId = generateId();
-        // 빈티지 무관 라벨 공유: 같은 (와인명, 색상) 그룹에서 다수 빈티지가 사용 중인 대표 라벨을 자동 상속
+        // 빈티지 무관 라벨·품종 상속: 같은 (와인명, 색상) 그룹에서 다수 빈티지가 사용 중인 대표값 상속
         const labelGroupKey = buildWineLabelGroupKey({ name: trimmedName, color: input.color });
         const inheritedLabelId = findRepresentativeGroupLabelId(db.wines, labelGroupKey);
+        const effectiveGrapes =
+          normalizedGrapes ?? findRepresentativeGroupGrapes(db.wines, labelGroupKey);
         const newMaster: WineMaster = {
           id: wineId,
           name: trimmedName,
@@ -1574,6 +1594,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           region: trimmedRegion,
           subRegion: trimmedSubRegion,
           color: input.color,
+          ...(effectiveGrapes ? { grapes: effectiveGrapes } : {}),
           vintage,
           bottleSizeMl: sizeMl,
           labelImageFileId: inheritedLabelId,
@@ -1616,10 +1637,12 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       );
     },
 
-    updateWineMaster: async (wineId, patch, mergeTargetWineId = null) => {
+    updateWineMaster: async (wineId, patch, mergeTargetWineId = null, options) => {
       const db = get().db;
       if (!db) return;
       const now = new Date().toISOString();
+      const hasGrapesPatch = Object.prototype.hasOwnProperty.call(patch, 'grapes');
+      const normalizedPatchGrapes = hasGrapesPatch ? normalizeGrapeList(patch.grapes) : undefined;
 
       // ⑤ 보강: 사용자가 확인한 경우 중복 4중 키 마스터와 병합 (bottles.wineId 이전 + 메타데이터 계승 + 중복 마스터 제거)
       if (mergeTargetWineId && mergeTargetWineId !== wineId) {
@@ -1647,6 +1670,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           }
           const inheritedProducer =
             targetMaster.producer || patch.producer?.trim() || sourceMaster.producer || undefined;
+          const inheritedGrapes =
+            targetMaster.grapes && targetMaster.grapes.length > 0
+              ? targetMaster.grapes
+              : normalizedPatchGrapes ?? sourceMaster.grapes;
 
           const nextWines = db.wines
             .filter((w) => w.id !== wineId)
@@ -1655,6 +1682,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
                 ? {
                     ...w,
                     producer: inheritedProducer,
+                    grapes: inheritedGrapes,
                     labelImageFileId: inheritedLabel,
                     drinkingWindowStart: inheritedDwStart,
                     drinkingWindowEnd: inheritedDwEnd,
@@ -1671,23 +1699,41 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         }
       }
 
-      const nextWines = db.wines.map((w) =>
-        w.id === wineId
-          ? {
-              ...w,
-              ...patch,
-              name: patch.name !== undefined ? patch.name.trim() : w.name,
-              country: patch.country !== undefined ? patch.country.trim() || '미분류' : w.country,
-              region: patch.region !== undefined ? patch.region.trim() || w.country : w.region,
-              subRegion:
-                patch.subRegion !== undefined
-                  ? patch.subRegion.trim() || undefined
-                  : w.subRegion,
-              vintage: patch.vintage !== undefined ? patch.vintage.trim().toUpperCase() : w.vintage,
-              updatedAt: now,
-            }
-          : w,
-      );
+      const targetWine = db.wines.find((w) => w.id === wineId);
+      const nextGroupKey =
+        targetWine && options?.applyGrapesToGroup && hasGrapesPatch
+          ? buildWineLabelGroupKey({
+              name: patch.name !== undefined ? patch.name.trim() : targetWine.name,
+              color: patch.color !== undefined ? patch.color : targetWine.color,
+            })
+          : null;
+
+      const nextWines = db.wines.map((w) => {
+        if (w.id === wineId) {
+          return {
+            ...w,
+            ...patch,
+            name: patch.name !== undefined ? patch.name.trim() : w.name,
+            country: patch.country !== undefined ? patch.country.trim() || '미분류' : w.country,
+            region: patch.region !== undefined ? patch.region.trim() || w.country : w.region,
+            subRegion:
+              patch.subRegion !== undefined
+                ? patch.subRegion.trim() || undefined
+                : w.subRegion,
+            grapes: hasGrapesPatch ? normalizedPatchGrapes : w.grapes,
+            vintage: patch.vintage !== undefined ? patch.vintage.trim().toUpperCase() : w.vintage,
+            updatedAt: now,
+          };
+        }
+        if (nextGroupKey && buildWineLabelGroupKey(w) === nextGroupKey) {
+          return {
+            ...w,
+            grapes: normalizedPatchGrapes,
+            updatedAt: now,
+          };
+        }
+        return w;
+      });
       await commitMutation({ ...db, wines: nextWines }, '와인 정보를 수정했습니다.');
     },
 

@@ -9,6 +9,7 @@ import {
   matchesRatingFilter,
   RATING_FILTER_LABELS,
 } from '@/services/domain/wineHelpers';
+import { foldLatinAccents, matchesGrapeQuery } from '@/services/domain/grapeDictionary';
 import {
   useWineStore,
   type InventoryFilters,
@@ -42,6 +43,9 @@ export function buildFilterSummaryText(filters: InventoryFilters): string | unde
   const originParts = [filters.country, filters.region, filters.subRegion].filter(Boolean);
   if (originParts.length > 0) {
     parts.push(originParts.join(' · '));
+  }
+  if (filters.grape) {
+    parts.push(filters.grapePrimaryOnly ? `${filters.grape}(주품종)` : filters.grape);
   }
   if (filters.zone) {
     parts.push(filters.zone === '__UNASSIGNED__' ? '보관 위치 미지정' : filters.zone);
@@ -120,6 +124,13 @@ export function InventoryPage() {
       if (filters.country && wine.country !== filters.country) continue;
       if (filters.region && wine.region !== filters.region) continue;
       if (filters.subRegion && wine.subRegion !== filters.subRegion) continue;
+      if (filters.grape) {
+        const wineGrapes = wine.grapes ?? [];
+        const matchedGrape = filters.grapePrimaryOnly
+          ? wineGrapes[0] === filters.grape
+          : wineGrapes.includes(filters.grape);
+        if (!matchedGrape) continue;
+      }
       if (filters.drinkingWindow) {
         const dwStatus = getDrinkingWindowStatus(wine);
         if (filters.drinkingWindow === 'ready_now') {
@@ -137,17 +148,18 @@ export function InventoryPage() {
       // 평점 높은순 정렬 시 별점 없는 와인은 제외 (별점 없음은 평점 필터의 '별점 없음'으로 분리 조회)
       if (filters.sortBy === 'rating_desc' && avgRating === null) continue;
 
-      // 통합 검색 (와인명, 생산자, 국가, 지역, 세부지역, 빈티지, 구매처, 보관 위치, 메모)
-      if (deferredQuery) {
+      // 통합 검색 (와인명, 생산자, 국가, 지역, 세부지역, 품종[한/영/약어], 빈티지, 구매처, 보관 위치, 메모 — 영문 악센트 무시)
+      if (deferredQuery && !matchesGrapeQuery(wine.grapes, deferredQuery)) {
         const bottleTokens = (matchingInStock.length > 0 ? matchingInStock : allBottles)
           .map((b) => {
             const locName = b.locationId ? locationMap.get(b.locationId)?.displayName ?? '' : '미지정';
             return `${b.purchaseSource} ${b.memo ?? ''} ${b.fxNote ?? ''} ${locName}`;
           })
           .join(' ');
-        const haystack =
-          `${wine.name} ${wine.producer ?? ''} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${bottleTokens}`.toLowerCase();
-        if (!haystack.includes(deferredQuery)) continue;
+        const haystack = foldLatinAccents(
+          `${wine.name} ${wine.producer ?? ''} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${bottleTokens}`,
+        );
+        if (!haystack.includes(foldLatinAccents(deferredQuery))) continue;
       }
 
       // 보관 위치 요약

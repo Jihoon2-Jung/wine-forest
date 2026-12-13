@@ -6,6 +6,7 @@ import {
   RATING_FILTER_OPTIONS,
   type RatingFilterKey,
 } from '@/services/domain/wineHelpers';
+import { foldLatinAccents, matchesGrapeQuery } from '@/services/domain/grapeDictionary';
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryCard } from '@/components/history/HistoryCard';
 
@@ -100,10 +101,11 @@ export function HistoryPage() {
         if (noteFilter === 'NO_NOTE' && hasNote) return false;
         if (noteFilter === 'HAS_NOTE' && !hasNote) return false;
       }
-      if (deferredQuery) {
-        const hay =
-          `${wine.name} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${tasting.occasion ?? ''} ${tasting.companions ?? ''} ${tasting.tastingNote ?? ''} ${tasting.memo ?? ''}`.toLowerCase();
-        if (!hay.includes(deferredQuery)) return false;
+      if (deferredQuery && !matchesGrapeQuery(wine.grapes, deferredQuery)) {
+        const hay = foldLatinAccents(
+          `${wine.name} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${tasting.occasion ?? ''} ${tasting.companions ?? ''} ${tasting.tastingNote ?? ''} ${tasting.memo ?? ''}`,
+        );
+        if (!hay.includes(foldLatinAccents(deferredQuery))) return false;
       }
       return true;
     });
@@ -230,7 +232,7 @@ export function HistoryPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="와인명, 모임, 동반자, 시음노트, 메모 검색..."
+              placeholder="와인명, 품종, 모임, 동반자, 시음노트, 메모 검색..."
               className="w-full rounded-xl border border-subtle bg-elevated py-2 pl-9 pr-3 text-xs text-primary focus:border-forest focus:outline-none"
             />
           </div>

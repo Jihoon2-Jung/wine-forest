@@ -28,6 +28,7 @@ import {
   shouldIncludeInTrackingSince,
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
+import { normalizeGrapeList, PRESET_GRAPES } from '@/services/domain/grapeDictionary';
 import {
   hasAnyAiFeatureConfigured,
   hasGeminiConfigured,
@@ -46,6 +47,7 @@ import { pickImageFile } from '@/services/media/photoPicker';
 import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { AddLocationSheet } from '@/components/cellar/AddLocationSheet';
+import { GrapeDisplayBadge, GrapeInputSection } from './GrapeField';
 import {
   getWineColorBorderCssVar,
   getWineColorCssVar,
@@ -88,6 +90,7 @@ export function QuickAddModal() {
   const [country, setCountry] = useState('프랑스');
   const [region, setRegion] = useState('부르고뉴');
   const [subRegion, setSubRegion] = useState('');
+  const [grapes, setGrapes] = useState<string[]>([]);
   const [quantity, setQuantity] = useState(1);
   const [priceStr, setPriceStr] = useState('');
   const [locationId, setLocationId] = useState<string>('');
@@ -135,6 +138,7 @@ export function QuickAddModal() {
     region: string;
     subRegion: string;
     producer: string;
+    grapes: string[];
   } | null>(null);
   const aiAbortRef = useRef<AbortController | null>(null);
   const imageDownloadAbortRef = useRef<AbortController | null>(null);
@@ -234,6 +238,12 @@ export function QuickAddModal() {
     return [...set];
   }, [db, region]);
 
+  const grapeCandidates = useMemo(() => {
+    const set = new Set<string>(PRESET_GRAPES);
+    db?.wines.forEach((w) => w.grapes?.forEach((g) => set.add(g)));
+    return [...set];
+  }, [db]);
+
   // 와인명 자동완성 제안
   const wineSuggestions = useMemo(() => {
     if (!db || !name.trim()) return [];
@@ -315,6 +325,7 @@ export function QuickAddModal() {
         setCountry(found.country);
         setRegion(found.region);
         setSubRegion(found.subRegion ?? '');
+        setGrapes(found.grapes ? [...found.grapes] : []);
         setBottleSizeMl(found.bottleSizeMl);
         setProducer(found.producer ?? '');
         userEditedMetaRef.current = true;
@@ -333,6 +344,7 @@ export function QuickAddModal() {
     setCountry('프랑스');
     setRegion('부르고뉴');
     setSubRegion('');
+    setGrapes([]);
     setBottleSizeMl(750);
     setProducer('');
     userEditedMetaRef.current = false;
@@ -384,6 +396,7 @@ export function QuickAddModal() {
     setCountry(w.country);
     setRegion(w.region);
     setSubRegion(w.subRegion ?? '');
+    setGrapes(w.grapes ? [...w.grapes] : []);
     setVintage(w.vintage);
     setBottleSizeMl(w.bottleSizeMl);
     setProducer(w.producer ?? '');
@@ -406,7 +419,7 @@ export function QuickAddModal() {
 
   const applyAiMetadata = (rec: WineAiRecommendation) => {
     if (!prevMetaSnapshotRef.current) {
-      prevMetaSnapshotRef.current = { color, country, region, subRegion, producer };
+      prevMetaSnapshotRef.current = { color, country, region, subRegion, producer, grapes: [...grapes] };
     }
     if (rec.color) setColor(rec.color);
     if (rec.country) setCountry(rec.country);
@@ -414,6 +427,7 @@ export function QuickAddModal() {
     else if (rec.country) setRegion(rec.country);
     if (rec.subRegion !== undefined) setSubRegion(rec.subRegion ?? '');
     if (rec.producer && !producer.trim()) setProducer(rec.producer);
+    if (rec.grapes && rec.grapes.length > 0) setGrapes([...rec.grapes]);
     setAiMetaApplied(true);
   };
 
@@ -425,6 +439,7 @@ export function QuickAddModal() {
     setRegion(snap.region);
     setSubRegion(snap.subRegion);
     setProducer(snap.producer);
+    setGrapes(snap.grapes);
     prevMetaSnapshotRef.current = null;
     setAiMetaApplied(false);
   };
@@ -458,7 +473,7 @@ export function QuickAddModal() {
 
     const cleanVintage = vintage.trim().toUpperCase() || 'NV';
     const metaHints = userEditedMetaRef.current
-      ? { color, country, region, subRegion, producer }
+      ? { color, country, region, subRegion, producer, grapes: grapes.length > 0 ? grapes : undefined }
       : { producer: producer.trim() || undefined };
 
     const geminiPromise = hasGeminiConfigured(aiConfig)
@@ -494,13 +509,14 @@ export function QuickAddModal() {
           setDwEndStr(rec.drinkingWindowEnd ? String(rec.drinkingWindowEnd) : '');
         }
         if (!userEditedMetaRef.current) {
-          prevMetaSnapshotRef.current = { color, country, region, subRegion, producer };
+          prevMetaSnapshotRef.current = { color, country, region, subRegion, producer, grapes: [...grapes] };
           if (rec.color) setColor(rec.color);
           if (rec.country) setCountry(rec.country);
           if (rec.region) setRegion(rec.region);
           else if (rec.country) setRegion(rec.country);
           setSubRegion(rec.subRegion ?? '');
           if (rec.producer && !producer.trim()) setProducer(rec.producer);
+          if (rec.grapes && rec.grapes.length > 0) setGrapes([...rec.grapes]);
           setAiMetaApplied(true);
         }
       } else if (geminiRes.status === 'rejected') {
@@ -651,6 +667,7 @@ export function QuickAddModal() {
         region: region.trim() || country.trim(),
         subRegion: subRegion.trim() || undefined,
         color,
+        grapes: normalizeGrapeList(grapes),
         vintage: cleanVintage,
         bottleSizeMl: safeBottleSizeMl,
         quantity,
@@ -924,43 +941,54 @@ export function QuickAddModal() {
               </div>
               <p className="text-[11px] leading-relaxed text-secondary">{aiRecommendation.reason}</p>
 
-              {(aiRecommendation.country || aiRecommendation.region || aiRecommendation.color) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-subtle/70 pt-1.5 text-[11px]">
-                  <span className="text-secondary">
-                    추천 산지·색상:{' '}
-                    <strong className="text-primary">
-                      {[
-                        aiRecommendation.color
-                          ? `${WINE_COLOR_LABELS[aiRecommendation.color]}(${aiRecommendation.color})`
-                          : null,
-                        aiRecommendation.country,
-                        aiRecommendation.region &&
-                        aiRecommendation.region !== aiRecommendation.country
-                          ? aiRecommendation.region
-                          : null,
-                        aiRecommendation.subRegion,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </strong>
-                  </span>
-                  {aiMetaApplied ? (
-                    <button
-                      type="button"
-                      onClick={revertAiMetadata}
-                      className="shrink-0 font-semibold text-secondary underline hover:text-primary"
-                    >
-                      산지 되돌리기
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => applyAiMetadata(aiRecommendation)}
-                      className="shrink-0 rounded-lg bg-forest/[0.12] px-2 py-0.5 font-bold text-forest hover:bg-forest hover:text-white"
-                    >
-                      산지·색상 반영
-                    </button>
-                  )}
+              {(aiRecommendation.country ||
+                aiRecommendation.region ||
+                aiRecommendation.color ||
+                (aiRecommendation.grapes && aiRecommendation.grapes.length > 0)) && (
+                <div className="space-y-1 border-t border-subtle/70 pt-1.5 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-secondary">
+                      추천 산지·색상:{' '}
+                      <strong className="text-primary">
+                        {[
+                          aiRecommendation.color
+                            ? `${WINE_COLOR_LABELS[aiRecommendation.color]}(${aiRecommendation.color})`
+                            : null,
+                          aiRecommendation.country,
+                          aiRecommendation.region &&
+                          aiRecommendation.region !== aiRecommendation.country
+                            ? aiRecommendation.region
+                            : null,
+                          aiRecommendation.subRegion,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </strong>
+                    </span>
+                    {aiMetaApplied ? (
+                      <button
+                        type="button"
+                        onClick={revertAiMetadata}
+                        className="shrink-0 font-semibold text-secondary underline hover:text-primary"
+                      >
+                        산지 되돌리기
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => applyAiMetadata(aiRecommendation)}
+                        className="shrink-0 rounded-lg bg-forest/[0.12] px-2 py-0.5 font-bold text-forest hover:bg-forest hover:text-white"
+                      >
+                        산지·색상 반영
+                      </button>
+                    )}
+                  </div>
+                  <GrapeDisplayBadge
+                    grapes={aiRecommendation.grapes}
+                    resetKey={aiRecommendation.reason}
+                    labelPrefix="추천 품종"
+                    compact
+                  />
                 </div>
               )}
             </div>
@@ -1139,6 +1167,19 @@ export function QuickAddModal() {
             </datalist>
           </div>
         </div>
+
+        {/* 3b. 품종 (선택 · 블렌딩은 기본 주품종 1개 노출) */}
+        <GrapeInputSection
+          grapes={grapes}
+          onChange={(next) => {
+            setGrapes(next);
+            userEditedMetaRef.current = true;
+          }}
+          suggestions={grapeCandidates}
+          inputId="add-grapes"
+          datalistId="grape-suggestions"
+          resetKey={`${isOpen ? 'open' : 'closed'}-${presetWineId ?? 'new'}`}
+        />
 
         {/* 4. 수량 & 병당 구매가 */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
