@@ -315,9 +315,20 @@ def query_grapes(
     stop_event: threading.Event,
     max_retries: int = 5,
     base_delay: float = 0.0,
+    thinking_level: str = "",
 ) -> Dict[str, Any]:
     prompt = build_prompt(wine, vintages)
     last_err: Optional[Exception] = None
+
+    config_kwargs: Dict[str, Any] = {
+        "tools": [genai_types.Tool(google_search=genai_types.GoogleSearch())],
+        "temperature": 0.1,
+    }
+    if thinking_level:
+        config_kwargs["thinking_config"] = genai_types.ThinkingConfig(
+            thinking_level=thinking_level.upper()
+        )
+    gen_config = genai_types.GenerateContentConfig(**config_kwargs)
 
     for attempt in range(1, max_retries + 1):
         if not cooldown.wait(stop_event):
@@ -330,10 +341,7 @@ def query_grapes(
             response = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
-                config=genai_types.GenerateContentConfig(
-                    tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
-                    temperature=0.1,
-                ),
+                config=gen_config,
             )
             raw_text = (response.text or "").strip()
             if not raw_text:
@@ -564,12 +572,38 @@ def extract_json_items_from_text(text: str) -> List[Dict[str, Any]]:
     return items
 
 
+def parse_confidence_filter(raw: str) -> set[str]:
+    if not raw.strip():
+        return set()
+    valid = {"high", "medium", "low"}
+    out = {tok.strip().lower() for tok in raw.split(",") if tok.strip()}
+    invalid = out - valid
+    if invalid:
+        raise SystemExit(f"--retry-confidence 값이 올바르지 않습니다: {sorted(invalid)} (가능: high, medium, low)")
+    return out
+
+
+def should_include_group(
+    prev: Optional[Dict[str, Any]],
+    retry_failed: bool,
+    retry_confidences: set[str],
+) -> bool:
+    if retry_confidences:
+        if prev and prev.get("status") == "ok":
+            return str(prev.get("confidence", "")).lower() in retry_confidences
+        return retry_failed and bool(prev and prev.get("status") == "error")
+    if retry_failed:
+        return bool(prev and prev.get("status") == "error")
+    return not (prev and prev.get("status") == "ok")
+
+
 def export_chat_prompt_batches(
     prompt_dir: Path,
     grouped: Dict[str, List[Dict[str, Any]]],
     checkpoint: Dict[str, Dict[str, Any]],
     batch_size: int,
     retry_failed: bool,
+    retry_confidences: Optional[set[str]] = None,
 ) -> None:
     """Gemini 웹 채팅창에 붙여넣을 분할 프롬프트 파일(grapes_prompt_batch_XX.txt) 및 인덱스 생성."""
     prompt_dir.mkdir(parents=True, exist_ok=True)
@@ -577,17 +611,14 @@ def export_chat_prompt_batches(
     for old_file in prompt_dir.glob("grapes_prompt_batch_*.txt"):
         old_file.unlink(missing_ok=True)
 
+    conf_filter = retry_confidences or set()
     pending_entries: List[Tuple[str, str, Dict[str, Any], List[str]]] = []
     index_map: Dict[str, Dict[str, Any]] = {}
     seq = 1
     for gkey, members in grouped.items():
         prev = checkpoint.get(gkey)
-        if retry_failed:
-            if not prev or prev.get("status") != "error":
-                continue
-        else:
-            if prev and prev.get("status") == "ok":
-                continue
+        if not should_include_group(prev, retry_failed, conf_filter):
+            continue
         short_key = f"g{seq:03d}"
         seq += 1
         vintages = sorted({str(m.get("vintage", "")) for m in members if m.get("vintage")})
@@ -760,7 +791,16 @@ def main() -> None:
     parser.add_argument("--only-missing", action="store_true", help="이미 grapes가 입력된 와인은 제외하고 미입력 항목만 처리")
     parser.add_argument("--per-vintage", action="store_true", help="(와인명, 색상) 그룹 묶음 대신 빈티지별 개별 조회")
     parser.add_argument("--retry-failed", action="store_true", help="이전 실패 항목만 재시도")
+    parser.add_argument("--retry-confidence", default="", help="특정 신뢰도 항목만 재검증 (예: low 또는 medium,low; 채팅/API 모드 공용)")
+    parser.add_argument(
+        "--thinking-level",
+        default="",
+        choices=["", "minimal", "low", "medium", "high"],
+        help="API 모드 Gemini 3 사고(Thinking) 레벨 지정 (비우면 모델 기본값)",
+    )
     args = parser.parse_args()
+
+    retry_confidences = parse_confidence_filter(args.retry_confidence)
 
     input_path = Path(args.input)
     output_path = Path(args.output)
@@ -789,6 +829,7 @@ def main() -> None:
             checkpoint=checkpoint,
             batch_size=args.batch_size,
             retry_failed=args.retry_failed,
+            retry_confidences=retry_confidences,
         )
         return
 
@@ -820,12 +861,8 @@ def main() -> None:
     targets: List[Tuple[str, Dict[str, Any], List[str]]] = []
     for gkey, members in grouped.items():
         prev = checkpoint.get(gkey)
-        if args.retry_failed:
-            if not prev or prev.get("status") != "error":
-                continue
-        else:
-            if prev and prev.get("status") == "ok":
-                continue
+        if not should_include_group(prev, args.retry_failed, retry_confidences):
+            continue
         vintages = sorted({str(m.get("vintage", "")) for m in members if m.get("vintage")})
         targets.append((gkey, members[0], vintages))
 
@@ -833,8 +870,9 @@ def main() -> None:
         targets = targets[: args.limit]
 
     already_ok = sum(1 for k in grouped if (checkpoint.get(k) or {}).get("status") == "ok")
+    thinking_desc = args.thinking_level.upper() if args.thinking_level else "default"
     print(
-        f"모델: {args.model} | 워커: {args.workers} | "
+        f"모델: {args.model} | thinking: {thinking_desc} | 워커: {args.workers} | "
         f"전체 와인: {len(wines)}종 ({len(grouped)}개 그룹) | "
         f"기존 완료: {already_ok}그룹 | 이번 실행 대상: {len(targets)}그룹"
     )
@@ -862,6 +900,7 @@ def main() -> None:
                 stop_event=stop_event,
                 max_retries=max(1, args.max_retries),
                 base_delay=max(0.0, args.delay),
+                thinking_level=args.thinking_level,
             )
             return gkey, {"status": "ok", **result}
         except InterruptedError:
@@ -879,7 +918,11 @@ def main() -> None:
                 if res is None:
                     continue
                 with lock:
-                    checkpoint[gkey] = res
+                    # 신뢰도 재검증 중 오류가 나면 기존 정상(ok) 결과는 보존
+                    if res["status"] == "ok" or not (
+                        retry_confidences and (checkpoint.get(gkey) or {}).get("status") == "ok"
+                    ):
+                        checkpoint[gkey] = res
                     done_count += 1
                     elapsed = time.monotonic() - started_at
                     avg_per_item = elapsed / done_count
