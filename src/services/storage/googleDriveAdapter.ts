@@ -14,13 +14,22 @@ import {
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const SPREADSHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 
 const ROOT_FOLDER_NAME = 'JH_Wine_Forest';
 const BACKUP_FOLDER_NAME = 'backups';
 const PHOTO_FOLDER_NAME = 'photos';
 const DB_FILE_NAME = 'wine_db.json';
+const INSTOCK_SHEET_NAME = 'Wine_Forest_InStock';
+const INSTOCK_SHEET_KIND = 'instock_sheet';
 const APP_PROP_KEY = 'jhApp';
 const APP_PROP_VAL = 'wine-forest';
+
+export interface InStockSheetSyncResult {
+  fileId: string;
+  modifiedTime: string;
+  webViewLink: string;
+}
 
 interface DriveFileItem {
   id: string;
@@ -28,6 +37,7 @@ interface DriveFileItem {
   modifiedTime?: string;
   createdTime?: string;
   size?: string;
+  webViewLink?: string;
 }
 
 export class GoogleDriveAdapter implements StorageAdapter {
@@ -41,6 +51,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
     backupFolderId: string;
     photoFolderId: string;
   }> | null = null;
+  private cachedSheetFileId: string | null = null;
 
   private async fetchDrive(
     url: string,
@@ -174,6 +185,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
   resetWorkspaceCache(): void {
     this.workspaceIds = null;
     this.workspacePromise = null;
+    this.cachedSheetFileId = null;
   }
 
   /**
@@ -247,8 +259,9 @@ export class GoogleDriveAdapter implements StorageAdapter {
 
   private buildMultipartBody(
     metadata: Record<string, unknown>,
-    jsonString: string,
+    content: string,
     boundary: string,
+    contentMimeType = 'application/json; charset=UTF-8',
   ): string {
     return [
       `--${boundary}`,
@@ -256,11 +269,145 @@ export class GoogleDriveAdapter implements StorageAdapter {
       '',
       JSON.stringify(metadata),
       `--${boundary}`,
-      'Content-Type: application/json; charset=UTF-8',
+      `Content-Type: ${contentMimeType}`,
       '',
-      jsonString,
+      content,
       `--${boundary}--`,
     ].join('\r\n');
+  }
+
+  /**
+   * JH_Wine_Forest/ 내 보유 와인 Google 스프레드시트(Wine_Forest_InStock) 탐색
+   * - Gemini 스킬 / NotebookLM 링크 유지를 위해 최초 생성된 동일 파일 ID를 우선 재사용
+   */
+  async findInStockSheet(): Promise<InStockSheetSyncResult | null> {
+    const { rootFolderId } = await this.ensureWorkspace();
+    const taggedQ = [
+      `mimeType = '${SPREADSHEET_MIME}'`,
+      `'${rootFolderId}' in parents`,
+      'trashed = false',
+      `appProperties has { key='${APP_PROP_KEY}' and value='${APP_PROP_VAL}' }`,
+      `appProperties has { key='jhKind' and value='${INSTOCK_SHEET_KIND}' }`,
+    ].join(' and ');
+
+    const taggedParams = new URLSearchParams({
+      q: taggedQ,
+      fields: 'files(id,name,modifiedTime,webViewLink)',
+      orderBy: 'createdTime asc',
+      pageSize: '5',
+    });
+    const taggedRes = await this.fetchDrive(`${DRIVE_API_BASE}/files?${taggedParams}`);
+    const taggedJson = (await taggedRes.json()) as { files?: DriveFileItem[] };
+    const found = taggedJson.files?.[0];
+    if (found) {
+      this.cachedSheetFileId = found.id;
+      return {
+        fileId: found.id,
+        modifiedTime: found.modifiedTime ?? new Date().toISOString(),
+        webViewLink: found.webViewLink || `https://docs.google.com/spreadsheets/d/${found.id}/edit`,
+      };
+    }
+
+    // 태그 없는 동일 파일명 fallback 검색
+    const fallbackQ = [
+      `name = '${INSTOCK_SHEET_NAME}'`,
+      `mimeType = '${SPREADSHEET_MIME}'`,
+      `'${rootFolderId}' in parents`,
+      'trashed = false',
+    ].join(' and ');
+    const fallbackParams = new URLSearchParams({
+      q: fallbackQ,
+      fields: 'files(id,name,modifiedTime,webViewLink)',
+      orderBy: 'createdTime asc',
+      pageSize: '5',
+    });
+    const fallbackRes = await this.fetchDrive(`${DRIVE_API_BASE}/files?${fallbackParams}`);
+    const fallbackJson = (await fallbackRes.json()) as { files?: DriveFileItem[] };
+    const fallback = fallbackJson.files?.[0];
+    if (!fallback) return null;
+    this.cachedSheetFileId = fallback.id;
+    return {
+      fileId: fallback.id,
+      modifiedTime: fallback.modifiedTime ?? new Date().toISOString(),
+      webViewLink: fallback.webViewLink || `https://docs.google.com/spreadsheets/d/${fallback.id}/edit`,
+    };
+  }
+
+  /**
+   * 보유 와인 CSV를 JH_Wine_Forest/Wine_Forest_InStock 단일 Google 스프레드시트로 생성 또는 덮어쓰기.
+   * - 추가 OAuth 스코프 없이 기존 drive.file 스코프로 동작
+   * - 기존 시트가 있으면 동일 fileId에 PATCH(uploadType=media, text/csv)해 Gemini 스킬 링크를 유지
+   */
+  async syncInStockSheet(csvContent: string, knownFileId?: string | null): Promise<InStockSheetSyncResult> {
+    let targetId = knownFileId || this.cachedSheetFileId;
+    if (!targetId) {
+      const existing = await this.findInStockSheet();
+      targetId = existing?.fileId ?? null;
+    }
+
+    if (targetId) {
+      const patchRes = await this.fetchDrive(
+        `${DRIVE_UPLOAD_BASE}/files/${targetId}?uploadType=media&fields=id,modifiedTime,webViewLink`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'text/csv; charset=UTF-8' },
+          body: csvContent,
+        },
+        false,
+        { allowNotFound: true },
+      );
+      if (patchRes.status !== 404) {
+        const updated = (await patchRes.json()) as {
+          id: string;
+          modifiedTime?: string;
+          webViewLink?: string;
+        };
+        this.cachedSheetFileId = updated.id;
+        return {
+          fileId: updated.id,
+          modifiedTime: updated.modifiedTime ?? new Date().toISOString(),
+          webViewLink:
+            updated.webViewLink || `https://docs.google.com/spreadsheets/d/${updated.id}/edit`,
+        };
+      }
+      // 원격 시트가 삭제된 경우 캐시 비우고 아래에서 새로 생성
+      this.cachedSheetFileId = null;
+    }
+
+    const { rootFolderId } = await this.ensureWorkspace();
+    const boundary = `jh_wine_sheet_${Date.now()}`;
+    const body = this.buildMultipartBody(
+      {
+        name: INSTOCK_SHEET_NAME,
+        mimeType: SPREADSHEET_MIME,
+        parents: [rootFolderId],
+        appProperties: { [APP_PROP_KEY]: APP_PROP_VAL, jhKind: INSTOCK_SHEET_KIND },
+      },
+      csvContent,
+      boundary,
+      'text/csv; charset=UTF-8',
+    );
+
+    const createRes = await this.fetchDrive(
+      `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,modifiedTime,webViewLink`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      },
+    );
+    const created = (await createRes.json()) as {
+      id: string;
+      modifiedTime?: string;
+      webViewLink?: string;
+    };
+    this.cachedSheetFileId = created.id;
+    return {
+      fileId: created.id,
+      modifiedTime: created.modifiedTime ?? new Date().toISOString(),
+      webViewLink:
+        created.webViewLink || `https://docs.google.com/spreadsheets/d/${created.id}/edit`,
+    };
   }
 
   async saveDb(

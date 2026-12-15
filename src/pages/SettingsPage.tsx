@@ -5,6 +5,8 @@ import {
   Cloud,
   CloudDownload,
   Download,
+  ExternalLink,
+  FileSpreadsheet,
   FlaskConical,
   HardDrive,
   History,
@@ -47,6 +49,11 @@ export function SettingsPage() {
   const backups = useWineStore((s) => s.backups);
   const isLoadingBackups = useWineStore((s) => s.isLoadingBackups);
   const bulkLabelProgress = useWineStore((s) => s.bulkLabelProgress);
+  const sheetAutoSync = useWineStore((s) => s.sheetAutoSync);
+  const sheetSyncing = useWineStore((s) => s.sheetSyncing);
+  const sheetWebViewUrl = useWineStore((s) => s.sheetWebViewUrl);
+  const sheetLastSyncedAt = useWineStore((s) => s.sheetLastSyncedAt);
+  const sheetSyncError = useWineStore((s) => s.sheetSyncError);
 
   const syncNow = useWineStore((s) => s.syncNow);
   const reauthenticateAndSync = useWineStore((s) => s.reauthenticateAndSync);
@@ -62,6 +69,8 @@ export function SettingsPage() {
   const updateDefaultIntakeLocation = useWineStore((s) => s.updateDefaultIntakeLocation);
   const updateTrackingSinceDate = useWineStore((s) => s.updateTrackingSinceDate);
   const autoFillMissingDrinkingWindows = useWineStore((s) => s.autoFillMissingDrinkingWindows);
+  const setSheetAutoSync = useWineStore((s) => s.setSheetAutoSync);
+  const syncInStockSheetNow = useWineStore((s) => s.syncInStockSheetNow);
   const disconnectAndResetLocal = useWineStore((s) => s.disconnectAndResetLocal);
   const showToast = useWineStore((s) => s.showToast);
 
@@ -82,6 +91,7 @@ export function SettingsPage() {
   const [backupExpanded, setBackupExpanded] = useState(false);
   const [jsonExpanded, setJsonExpanded] = useState(false);
   const [drinkingWindowExpanded, setDrinkingWindowExpanded] = useState(false);
+  const [sheetSyncExpanded, setSheetSyncExpanded] = useState(false);
   const [trackingDate, setTrackingDate] = useState(db?.metadata.trackingSinceDate ?? '2023-02-18');
   const [trackingDateExpanded, setTrackingDateExpanded] = useState(false);
   const [recalcAll, setRecalcAll] = useState(false);
@@ -666,6 +676,102 @@ export function SettingsPage() {
                   : '모두 입력됨'}
               </span>
             </button>
+          </div>
+        )}
+      </section>
+
+      {/* 5b. Google 시트 동기화 (Gemini 스킬 · NotebookLM 연동용, 기본 접힘) */}
+      <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <button
+          type="button"
+          onClick={() => setSheetSyncExpanded((v) => !v)}
+          aria-expanded={sheetSyncExpanded}
+          className="flex w-full items-center justify-between gap-2 text-left"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
+              <FileSpreadsheet className="h-4 w-4 text-forest" />
+              <span>Google 시트 동기화 (Gemini 스킬용)</span>
+            </h3>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                sheetSyncing
+                  ? 'bg-forest/15 text-forest'
+                  : sheetAutoSync
+                    ? 'bg-status-ok/15 text-status-ok'
+                    : 'bg-elevated text-secondary'
+              }`}
+            >
+              {sheetSyncing ? '갱신 중...' : sheetAutoSync ? '자동 갱신 ON' : '수동'}
+            </span>
+          </div>
+          {sheetSyncExpanded ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+          )}
+        </button>
+
+        {sheetSyncExpanded && (
+          <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+            <p className="text-xs leading-relaxed text-secondary">
+              Google Drive의 <code>JH_Wine_Forest/Wine_Forest_InStock</code> 단일 스프레드시트에 현재 보유 중인 와인(품종·적기·산지·보관위치·평균가)을 자동 반영합니다. Gemini 스킬이나 NotebookLM에 연결해 두면 재업로드 없이 최신 재고로 와인 추천을 받을 수 있습니다.
+            </p>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs font-semibold text-primary">
+              <div>
+                <span className="block">와인 추가 · 소비 · 양도 · 수정 시 자동 갱신</span>
+                <span className="mt-0.5 block text-[11px] font-normal text-secondary">
+                  Google Drive에 DB가 저장될 때마다 백그라운드에서 시트를 함께 갱신합니다.
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                checked={sheetAutoSync}
+                onChange={(e) => setSheetAutoSync(e.target.checked)}
+                className="h-4 w-4 shrink-0 rounded accent-forest"
+              />
+            </label>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={sheetSyncing || storageMode !== 'google_drive'}
+                onClick={() => void syncInStockSheetNow({ silent: false })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${sheetSyncing ? 'animate-spin' : ''}`} />
+                <span>{sheetSyncing ? '시트 갱신 중...' : '지금 시트 갱신'}</span>
+              </button>
+
+              {sheetWebViewUrl && (
+                <a
+                  href={sheetWebViewUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest hover:text-forest"
+                >
+                  <ExternalLink className="h-3.5 w-3.5 text-forest" />
+                  <span>Google 시트 열기</span>
+                </a>
+              )}
+            </div>
+
+            {storageMode !== 'google_drive' && (
+              <p className="text-[11px] text-secondary">
+                로컬 테스트 모드에서는 Google 시트를 생성할 수 없습니다. Google Drive 모드에서 이용해 주세요.
+              </p>
+            )}
+            {sheetLastSyncedAt && (
+              <p className="text-[11px] text-secondary tabular-nums">
+                마지막 시트 갱신: {new Date(sheetLastSyncedAt).toLocaleString('ko-KR')}
+              </p>
+            )}
+            {sheetSyncError && (
+              <p className="rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] font-medium text-primary">
+                최근 시트 갱신 실패: {sheetSyncError}
+              </p>
+            )}
           </div>
         )}
       </section>

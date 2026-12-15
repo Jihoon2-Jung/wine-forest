@@ -35,6 +35,7 @@ import { normalizeGrapeList } from '@/services/domain/grapeDictionary';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { createDemoDatabase, createEmptyDatabase } from '@/services/storage/defaultTemplates';
 import { GoogleDriveAdapter } from '@/services/storage/googleDriveAdapter';
+import { buildInStockSheetCsv } from '@/services/storage/inStockSheetBuilder';
 import {
   clearAllLocalBackups,
   clearCachedState,
@@ -150,6 +151,7 @@ export interface ToastMessage {
 
 const PRIVACY_KEY = 'jh-wine-forest-privacy';
 const THEME_KEY = 'jh-wine-forest-theme';
+const SHEET_AUTO_SYNC_KEY = 'jh-wine-forest-sheet-auto-sync';
 
 function safeGetStorage(key: string): string | null {
   try {
@@ -183,6 +185,10 @@ function loadInitialTheme(): ThemeMode {
 
 function loadInitialPrivacy(): boolean {
   return safeGetStorage(PRIVACY_KEY) === 'true';
+}
+
+function loadInitialSheetAutoSync(): boolean {
+  return safeGetStorage(SHEET_AUTO_SYNC_KEY) !== 'false';
 }
 
 export function applyThemeToDom(theme: ThemeMode): void {
@@ -271,6 +277,14 @@ interface WineStoreState {
   isLoadingBackups: boolean;
   bulkLabelProgress: { current: number; total: number } | null;
 
+  // Google Sheets (Gemini 스킬 / NotebookLM 연동용 보유 와인 시트)
+  sheetAutoSync: boolean;
+  sheetSyncing: boolean;
+  sheetFileId: string | null;
+  sheetWebViewUrl: string | null;
+  sheetLastSyncedAt: string | null;
+  sheetSyncError: string | null;
+
   // Global UI
   isPrivacyMode: boolean;
   theme: ThemeMode;
@@ -301,6 +315,8 @@ interface WineStoreState {
   createManualBackup: () => Promise<void>;
   restoreFromBackup: (backupFileId: string) => Promise<void>;
   exportLocalJson: () => void;
+  setSheetAutoSync: (enabled: boolean) => void;
+  syncInStockSheetNow: (options?: { silent?: boolean }) => Promise<boolean>;
 
   // Domain Mutations
   addBottles: (input: AddBottlesInput) => Promise<CommitResult>;
@@ -361,6 +377,30 @@ export const useWineStore = create<WineStoreState>((set, get) => {
   let mutationRevision = 0;
   let lastRemoteSyncCheckAt = 0;
   const RESUME_SYNC_THROTTLE_MS = 30_000;
+  let sheetSyncInFlight = false;
+  let sheetResyncPending = false;
+
+  /**
+   * Google Drive DB 저장 성공 직후 보유 와인 시트(Wine_Forest_InStock)를 백그라운드로 자동 갱신.
+   * - 연속 편집 시 단일 직렬 + 최신 스냅샷 병합(coalescing)
+   * - 실패해도 메인 wine_db.json 동기화 상태/토스트를 절대 오염시키지 않음
+   */
+  const scheduleInStockSheetAutoSync = (): void => {
+    const state = get();
+    if (
+      state.storageMode !== 'google_drive' ||
+      !state.sheetAutoSync ||
+      !state.db ||
+      (!isNativeAuth() && !isTokenValid())
+    ) {
+      return;
+    }
+    if (sheetSyncInFlight) {
+      sheetResyncPending = true;
+      return;
+    }
+    void get().syncInStockSheetNow({ silent: true });
+  };
 
   const persistLocalCache = async (override?: Partial<{
     data: WineDatabase | null;
@@ -617,6 +657,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       });
       if (!hasNewerLocalMutation && modeAtCall === 'google_drive') {
         lastRemoteSyncCheckAt = Date.now();
+        scheduleInStockSheetAutoSync();
       }
       syncNativeAuthStateIfNeeded();
 
@@ -687,6 +728,13 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     backups: [],
     isLoadingBackups: false,
     bulkLabelProgress: null,
+
+    sheetAutoSync: loadInitialSheetAutoSync(),
+    sheetSyncing: false,
+    sheetFileId: null,
+    sheetWebViewUrl: null,
+    sheetLastSyncedAt: null,
+    sheetSyncError: null,
 
     isPrivacyMode: loadInitialPrivacy(),
     theme: loadInitialTheme(),
@@ -1020,6 +1068,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
             hasUnsyncedChanges: false,
             storageMode: 'google_drive',
           });
+          scheduleInStockSheetAutoSync();
           get().showToast(
             result.conflictBackupCreated === false
               ? '현재 로컬 데이터로 덮어썼습니다. (주의: 기존 Drive 원격 대피 백업 생성은 실패했습니다)'
@@ -1083,6 +1132,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         conflict: null,
         modeSwitchConflict: null,
         backups: [],
+        sheetFileId: null,
+        sheetWebViewUrl: null,
+        sheetLastSyncedAt: null,
+        sheetSyncError: null,
       });
       get().showToast('로컬 캐시와 연결을 초기화했습니다.', 'info');
     },
@@ -1126,6 +1179,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
             conflict: null,
             modeSwitchConflict: null,
             backups: [],
+            sheetFileId: null,
+            sheetWebViewUrl: null,
+            sheetLastSyncedAt: null,
+            sheetSyncError: null,
           });
           get().showToast(
             `Google 계정이 변경되어(${nextEmail}) 기존 로컬 캐시를 비우고 해당 계정의 Drive 데이터를 불러옵니다.`,
@@ -1392,6 +1449,9 @@ export const useWineStore = create<WineStoreState>((set, get) => {
             lastSyncedModifiedTime: result.modifiedTime,
             hasUnsyncedChanges: false,
           });
+          if (state.storageMode === 'google_drive') {
+            scheduleInStockSheetAutoSync();
+          }
           get().showToast(
             result.conflictBackupCreated === false
               ? '내 데이터로 덮어썼습니다. (주의: 원격 충돌 대피 백업은 실패했습니다)'
@@ -1494,6 +1554,9 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           hasUnsyncedChanges: false,
         });
         await get().fetchBackups();
+        if (state.storageMode === 'google_drive') {
+          scheduleInStockSheetAutoSync();
+        }
         get().showToast('현재 DB를 대피 백업한 뒤 선택한 스냅샷으로 복원했습니다.', 'success');
       } catch (err) {
         if (err instanceof AuthRequiredError) {
@@ -1524,6 +1587,83 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           const msg = err instanceof Error ? err.message : 'JSON 내보내기에 실패했습니다.';
           get().showToast(msg, 'error');
         });
+    },
+
+    setSheetAutoSync: (enabled) => {
+      safeSetStorage(SHEET_AUTO_SYNC_KEY, String(enabled));
+      set({ sheetAutoSync: enabled });
+    },
+
+    syncInStockSheetNow: async (options) => {
+      const silent = Boolean(options?.silent);
+      const state = get();
+      if (!state.db) return false;
+
+      if (state.storageMode !== 'google_drive') {
+        if (!silent) {
+          get().showToast('Google 시트 동기화는 Google Drive 모드에서 사용할 수 있습니다.', 'info');
+        }
+        return false;
+      }
+
+      if (!isNativeAuth() && !isTokenValid()) {
+        if (!silent) {
+          get().showToast('구글 인증이 만료되었습니다. [구글 재인증] 후 다시 시도해 주세요.', 'warning');
+        }
+        return false;
+      }
+
+      if (sheetSyncInFlight) {
+        sheetResyncPending = true;
+        return false;
+      }
+
+      sheetSyncInFlight = true;
+      set({ sheetSyncing: true, sheetSyncError: null });
+      let succeeded = false;
+
+      try {
+        // 연속 편집 중 추가 변경이 들어왔다면 최신 DB 스냅샷으로 1회 더 동기화
+        do {
+          sheetResyncPending = false;
+          const latest = get();
+          if (!latest.db || latest.storageMode !== 'google_drive') break;
+          const built = buildInStockSheetCsv(latest.db);
+          const synced = await googleDriveAdapter.syncInStockSheet(built.csv, latest.sheetFileId);
+          if (get().storageMode !== 'google_drive') break;
+          set({
+            sheetFileId: synced.fileId,
+            sheetWebViewUrl: synced.webViewLink,
+            sheetLastSyncedAt: synced.modifiedTime,
+            sheetSyncError: null,
+          });
+          succeeded = true;
+          if (!silent && !sheetResyncPending) {
+            get().showToast(
+              `Google 시트를 갱신했습니다 (보유 ${built.wineCount}종 · ${built.bottleCount}병)`,
+              'success',
+            );
+          }
+        } while (sheetResyncPending);
+        return succeeded;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Google 시트 동기화 실패';
+        set({ sheetSyncError: msg });
+        if (!silent) {
+          if (err instanceof AuthRequiredError) {
+            set({ syncStatus: 'auth_required', syncError: err.message });
+            get().showToast('구글 인증이 만료되었습니다. [구글 재인증] 후 다시 시도해 주세요.', 'warning');
+          } else {
+            get().showToast(`Google 시트 동기화 실패: ${msg}`, 'error');
+          }
+        } else {
+          console.warn('[Wine Forest] 보유 와인 Google 시트 자동 갱신 실패:', err);
+        }
+        return false;
+      } finally {
+        sheetSyncInFlight = false;
+        set({ sheetSyncing: false });
+      }
     },
 
     // --- Domain Mutations ---
