@@ -37,7 +37,7 @@ vi.mock('@/services/storage/localCache', () => ({
   clearAllCachedPhotos: vi.fn(async () => undefined),
 }));
 
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import * as nativeBridge from '@/services/native/nativeBridge';
 import { useWineStore } from '@/store/useWineStore';
 import { CellarMapPage } from '@/pages/CellarMapPage';
@@ -45,6 +45,8 @@ import { HistoryPage } from '@/pages/HistoryPage';
 import { InventoryPage } from '@/pages/InventoryPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { BottomNav } from '@/components/layout/BottomNav';
+import { DesktopSidebar } from '@/components/layout/DesktopSidebar';
+import { TopHeader } from '@/components/layout/TopHeader';
 import { MoveBottlePicker } from '@/components/cellar/MoveBottlePicker';
 import { ShelfDetailDrawer } from '@/components/cellar/ShelfDetailDrawer';
 import { HistoryCard } from '@/components/history/HistoryCard';
@@ -1848,5 +1850,74 @@ describe('Intake Modal Title, Default Intake Location & Collapsible Settings', (
     const subtitleEl = screen.getByText(`${longName} (${targetWine.vintage})`);
     expect(subtitleEl.className).toContain('break-words');
     expect(subtitleEl.className).not.toContain('truncate');
+  });
+
+  it('navigates back to initial home (/) and resets filters & scroll when clicking Wine Forest button in TopHeader or DesktopSidebar', () => {
+    const demoDb = createDemoDatabase();
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+
+    function PathIndicator() {
+      const { pathname } = useLocation();
+      return <div data-testid="current-path">{pathname}</div>;
+    }
+
+    try {
+      // 1) 모바일 TopHeader: /settings에서 활성 검색/필터 상태로 Wine Forest 클릭 -> '/' 이동 + 필터 초기화 + 최상단 스크롤
+      useWineStore.setState({
+        db: demoDb,
+        storageMode: 'local_test',
+        isShareModalOpen: true,
+        isQuickAddOpen: true,
+      });
+      useWineStore.getState().setFilters({
+        query: 'vougeraie',
+        colors: ['W'],
+        sortBy: 'rating_desc',
+      });
+
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/settings']}>
+          <TopHeader />
+          <Routes>
+            <Route path="*" element={<PathIndicator />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/settings');
+      fireEvent.click(screen.getByRole('button', { name: 'Wine Forest 홈으로 이동' }));
+
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/');
+      expect(useWineStore.getState().filters.query).toBe('');
+      expect(useWineStore.getState().filters.colors).toEqual([]);
+      expect(useWineStore.getState().filters.sortBy).toBe('recent_purchase');
+      expect(useWineStore.getState().isShareModalOpen).toBe(false);
+      expect(useWineStore.getState().isQuickAddOpen).toBe(false);
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+      unmount();
+
+      // 2) 데스크톱 DesktopSidebar: /cellar에서 필터 활성 상태로 Wine Forest 클릭 -> '/' 이동 + 필터 초기화
+      scrollToSpy.mockClear();
+      useWineStore.getState().setFilters({ query: 'talbot', colors: ['R'] });
+
+      render(
+        <MemoryRouter initialEntries={['/cellar']}>
+          <DesktopSidebar />
+          <Routes>
+            <Route path="*" element={<PathIndicator />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/cellar');
+      fireEvent.click(screen.getByRole('button', { name: 'Wine Forest 홈으로 이동' }));
+
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/');
+      expect(useWineStore.getState().filters.query).toBe('');
+      expect(useWineStore.getState().filters.colors).toEqual([]);
+      expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
+    } finally {
+      scrollToSpy.mockRestore();
+    }
   });
 });

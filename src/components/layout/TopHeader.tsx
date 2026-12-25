@@ -1,7 +1,39 @@
 import { Eye, EyeOff, Moon, Settings, Share2, Sun } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { useCallback } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { SyncBadge } from '@/components/common/SyncBadge';
+
+/**
+ * 상단/사이드바 "Wine Forest" 브랜드 버튼 클릭 시 처음 들어오는 홈(목록) 화면으로 복귀한다.
+ * - 검색어·필터·정렬을 기본 상태로 초기화하고, 열린 공유/입고 모달과 포커스된 키보드를 정리한 뒤 '/' 최상단으로 이동
+ */
+export function useGoHome() {
+  const resetFilters = useWineStore((s) => s.resetFilters);
+  const closeShareModal = useWineStore((s) => s.closeShareModal);
+  const closeQuickAdd = useWineStore((s) => s.closeQuickAdd);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  return useCallback(() => {
+    resetFilters();
+    closeShareModal();
+    closeQuickAdd();
+    if (
+      typeof document !== 'undefined' &&
+      (document.activeElement instanceof HTMLInputElement ||
+        document.activeElement instanceof HTMLTextAreaElement)
+    ) {
+      document.activeElement.blur();
+    }
+    if (location.pathname !== '/') {
+      navigate('/');
+    }
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [closeQuickAdd, closeShareModal, location.pathname, navigate, resetFilters]);
+}
 
 export function TopHeader() {
   const isPrivacyMode = useWineStore((s) => s.isPrivacyMode);
@@ -9,6 +41,7 @@ export function TopHeader() {
   const theme = useWineStore((s) => s.theme);
   const toggleTheme = useWineStore((s) => s.toggleTheme);
   const openShareModal = useWineStore((s) => s.openShareModal);
+  const goHome = useGoHome();
   const location = useLocation();
   const isInventory = location.pathname === '/';
   const isSettings = location.pathname === '/settings';
@@ -16,7 +49,13 @@ export function TopHeader() {
   return (
     <header className="sticky top-0 z-30 border-b border-subtle bg-surface/90 backdrop-blur-md pt-safe lg:hidden">
       <div className="flex h-14 items-center justify-between px-3.5">
-        <Link to="/" className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={goHome}
+          aria-label="Wine Forest 홈으로 이동"
+          title="처음 홈(목록) 화면으로 돌아가기"
+          className="flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 text-left transition-opacity active:opacity-75"
+        >
           <img
             src={`${import.meta.env.BASE_URL}favicon.svg`}
             alt="Wine Forest"
@@ -27,7 +66,7 @@ export function TopHeader() {
               Wine Forest
             </span>
           </div>
-        </Link>
+        </button>
 
         <div className="flex shrink-0 items-center gap-0.5">
           <SyncBadge compact />

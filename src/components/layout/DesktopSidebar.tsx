@@ -13,6 +13,7 @@ import {
 import { NavLink } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { SyncBadge } from '@/components/common/SyncBadge';
+import { useGoHome } from './TopHeader';
 
 const SIDEBAR_ITEMS = [
   { to: '/', label: '와인 목록', icon: Wine, end: true },
@@ -29,15 +30,22 @@ export function DesktopSidebar() {
   const toggleTheme = useWineStore((s) => s.toggleTheme);
   const openQuickAdd = useWineStore((s) => s.openQuickAdd);
   const lastSyncedModifiedTime = useWineStore((s) => s.lastSyncedModifiedTime);
+  const goHome = useGoHome();
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-subtle bg-surface lg:flex">
-      {/* Brand */}
-      <div className="flex items-center gap-3 px-5 py-5">
+      {/* Brand — 처음 홈(목록) 화면으로 이동 및 검색/필터 초기화 */}
+      <button
+        type="button"
+        onClick={goHome}
+        aria-label="Wine Forest 홈으로 이동"
+        title="처음 홈(목록) 화면으로 돌아가기"
+        className="flex w-full items-center gap-3 px-5 py-5 text-left transition-opacity hover:opacity-85 active:opacity-75"
+      >
         <img
           src={`${import.meta.env.BASE_URL}favicon.svg`}
           alt="Wine Forest"
-          className="h-9 w-9 rounded-xl shadow-sm"
+          className="h-9 w-9 shrink-0 rounded-xl shadow-sm"
         />
         <div className="min-w-0">
           <h1 className="truncate font-serif text-base font-bold tracking-tight text-primary">
@@ -45,7 +53,7 @@ export function DesktopSidebar() {
           </h1>
           <p className="text-[11px] font-medium text-secondary">Personal Cellar Manager</p>
         </div>
-      </div>
+      </button>
 
       {/* Primary Quick Add CTA */}
       <div className="px-4 pb-4">
