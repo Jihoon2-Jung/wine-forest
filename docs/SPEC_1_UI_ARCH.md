@@ -118,7 +118,7 @@
   3. **중앙 `+ 입고` CTA** (`Plus` 아이콘 — 모바일 하단바 중앙 통합으로 기존 플로팅 FAB의 카드 가림 현상 해소, 탭 시 `QuickAddModal` 즉시 오픈)
   4. **이력** (`History` 아이콘 — `/history`)
   5. **통계** (`BarChart3` 아이콘 — `/stats`)
-* **확인 다이얼로그 & 모달 스택 규칙:** 모든 확인 프롬프트는 iOS `WKWebView` 안전성을 위해 네이티브 `window.confirm` 대신 공용 React `<ConfirmDialog />`(`BottomSheet` 기반)를 사용합니다. 중첩 바텀시트·`PhotoLightbox`는 공용 `registerModalLayer()` 스택으로 최상위 `dismissible` 레이어만 Escape를 처리하며, `<html>`·`<body>` 동시 `overflow: hidden` + `overscroll-behavior: none` 참조 카운트 잠금과 `BottomSheet` 내부 영역별 `overscroll-contain`/`touch-none`·경계 `touchmove` 차단 가드로 카드 뒤 배경 스크롤 체이닝을 완벽히 차단하고 Safe-Area(`env(safe-area-inset-*)`)를 준수합니다.
+* **확인 다이얼로그 & 모달 스택 규칙:** 모든 확인 프롬프트는 iOS `WKWebView` 안전성을 위해 네이티브 `window.confirm` 대신 공용 React `<ConfirmDialog />`(`BottomSheet` 기반)를 사용합니다. 중첩 바텀시트·`PhotoLightbox`는 공용 `registerModalLayer()` 스택으로 최상위 `dismissible` 레이어만 Escape를 처리하며, `<html>`·`<body>` 동시 `overflow: hidden` + `overscroll-behavior: none` 참조 카운트 잠금과 `BottomSheet` 내부 영역별 `overscroll-contain`/`touch-none`·경계 `touchmove` 차단 가드로 카드 뒤 배경 스크롤 체이닝을 완벽히 차단하고 Safe-Area(`env(safe-area-inset-*)`)를 준수합니다. `BottomSheet` 헤더의 `title`·`subtitle`은 긴 와인명이 잘리지 않도록 자연 줄바꿈(`break-words leading-snug`)을 허용하며, 선택적 `onTitleClick` 액션(예: `WineDetailSheet` 와인명 1탭 복사)을 지원합니다.
 * **전체화면 사진 뷰어 (`PhotoLightbox`):** 라벨 사진 및 시음 사진 클릭 시 표시되는 전체화면 뷰어는 WebView 줌 잠금을 유지한 채 컴포넌트 레벨에서 **두 손가락 핀치 확대/축소(`1x ~ 4x`, 핀치 중심점 기준)**, **확대 상태 한 손가락 드래그 이동(경계 클램핑)**, **더블탭 `1x ↔ 2.5x` 토글/원래 크기 복귀** 및 데스크톱 마우스 휠·드래그·더블클릭을 지원합니다. 우상단 `X` 버튼은 줌 영역과 분리되어 항상 고정되며, 확대(`> 1x`) 상태에서는 배경 단탭 닫기를 차단하고 1x 배경 터치 닫기 시 `e.preventDefault()` 및 일회성 capture 클릭 가드로 하위 시트 Ghost-Click(관통 클릭)을 방지합니다.
 
 ### 3.2 탭 1: 와인 목록 & 검색 (`InventoryPage` — 기본 첫 화면)
@@ -136,6 +136,7 @@
      * **3행:** 테두리 없는 `📍 보관 위치 · 적기 22–35`(현재 시음 적기 와인만 에메랄드 `text-status-ok` 강조, 마감 임박은 앰버, 그 외 차분한 보조 텍스트) / 우측 끝 가격(단가가 다르면 `평균 ₩XX,XXX`, 데스크톱은 `최저~최고` 보조 표기, `<PriceText/>`).
      * **빠른 소비(와인잔) 동작:** 카드 기본 화면에서는 숨겨 여백을 유지하고, 보유 병이 있는 카드를 **왼쪽으로 스와이프**하면 우측 뒤에서 버건디 `[🍷 소비]` 버튼이 노출되며 상세 화면(`WineDetailSheet`) 안에서도 동일하게 소비/선물 실행 가능.
    * **펼침 / 상세 바텀시트 (`WineDetailSheet`):**
+     * **풀네임 헤더 & 1탭 복사:** `BottomSheet` 헤더에 긴 와인명을 말줄임 없이 자연 줄바꿈으로 전체 표시하며, 제목 탭 시 `copyTextToClipboard()`로 전체 와인명을 복사하고 토스트 안내를 표시.
      * **라벨 사진 등록·교체·삭제·확대 (Phase 2-3A + BYOK AI 추천 통합):** `<WineThumbnail size="lg" />` 클릭으로 확대(`PhotoLightbox`) 또는 `[📷 라벨/교체]`(미등록 시 빈 썸네일 포함) 탭 시 통합 교체 시트(`WineLabelReplaceSheet`)를 오픈.
        * **단일 시트 구성:** 동일 `(와인명, 색상)`의 형제 빈티지가 2개 이상이면 상단에 **적용 범위 라디오**(`이 빈티지만` · `개별 라벨 제외` · `전체 빈티지`)를 배치하고, 하단에 **`[✨ AI 사진 추천]` · `[앨범에서 선택]` · `[카메라로 촬영]`**(+ 형제 기존 라벨 존재 시 `[다른 빈티지 기존 라벨 그대로 쓰기]`)을 제공(단일 빈티지는 범위 섹션 생략).
        * **인라인 AI 사진 추천 뷰:** Serper.dev 미설정 시 설정 안내 + `[설정으로 이동 →]`을 표시하고, 설정 완료 시 수정 가능한 검색어 입력창(`producer` 보강 + 4자리 빈티지 포함/제외 토글)으로 보틀 사진 후보 최대 6장을 조회. 후보 탭 시 `downloadCandidateImageBlob`으로 미리보기만 먼저 생성하고 **`[이 사진으로 교체/등록]`** 확정 시에만 500px WebP 압축 업로드(`uploadWineLabelPhoto` 실패 시 시트와 미리보기 유지해 재시도 가능, 웹 CORS 시 새 탭 열기 + `Ctrl+V` 붙여넣기 폴백 지원).
@@ -187,7 +188,7 @@
   * 다단 셀러(`삼성` 1~2단, `LG` 1~3단)는 단 구분선(`2단 (2-x)` 등)을 표시해 직관성을 높입니다.
   * 각 선반 행(`ShelfCard`): 선반 번호, `현재 병수 / 정원`, **InVintory 스타일 멀티 컬러 점유 바**, 상태 배지(`여유 +3` / `만석` / `초과 +2` 경고색).
 * **보관 장소 추가 시트 (`AddLocationSheet`):** `단일 보관 장소`(장소명 + `[-5]/[-]/[숫자]/[+] [+5]` 수량 스텝퍼, 최소 1병) 및 `셀러 선반 추가`(기존 보관처 퀵 칩/직접 입력 + `선반 1칸` 또는 `여러 칸 일괄 1~12칸` + 칸당 정원 스텝퍼) 2탭 전환 UI를 제공하며, 셀러 탭·입고 모달(`QuickAddModal` `[+ 새 장소]`)·위치 이동 피커(`MoveBottlePicker` `[+ 새 장소 추가]`)에서 공용 호출.
-* **선반 상세 드로어 (`ShelfDetailDrawer`):** 선반 클릭 시 상단에 **인라인 정원 조절 바(`[-]`/`[+]` 스텝퍼, 최소 1병 + `[정원 저장]`)**와 해당 칸에 들어있는 모든 개별 병 목록 표시. 각 병에서 바로 `[🍷 소비/선물]` 또는 `[📍 다른 칸으로 이동]` 실행.
+* **선반 상세 드로어 (`ShelfDetailDrawer`):** 선반 클릭 시 상단에 **인라인 정원 조절 바(`[-]`/`[+]` 스텝퍼, 최소 1병 + `[정원 저장]`)**와 해당 칸에 들어있는 모든 개별 병 목록(긴 와인명 최대 2줄 `line-clamp-2 break-words` 표시)을 표시. 각 병에서 바로 `[🍷 소비/선물]` 또는 `[📍 다른 칸으로 이동]` 실행.
 * **1탭 위치 이동 피커 (`MoveBottlePicker`):** 이동할 대상 선반을 `sortOrder` 순으로 여유칸과 함께 보여주고 1탭으로 즉시 이동 완료. 상단 `[+ 새 장소 추가]` 버튼으로 새 장소를 만들어 바로 이동 가능.
 * **선반 설정 모달 (`ShelfConfigModal`):** `단일 보관 장소` / `셀러 선반 추가` 전환 폼 + 수량 스텝퍼(`min=1`), 기존 선반별 `[-]`/`[+]` 정원 조절 및 `[저장]`, 이름 수정, 정렬 순서 변경, 동일 `(보관처, 선반)` 중복 차단 (`IN_STOCK` 병이 들어있는 선반은 삭제 방지, 삭제 시 과거 소비 이력의 `locationId`는 `null` 정리).
 

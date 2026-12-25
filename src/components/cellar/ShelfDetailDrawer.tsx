@@ -122,15 +122,19 @@ export function ShelfDetailDrawer({
               {items.map(({ bottle, wine }) => (
                 <div
                   key={bottle.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/45 p-3"
+                  className="flex items-start justify-between gap-3 rounded-xl border border-subtle bg-elevated/45 p-3"
                 >
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-1.5">
-                      <WineColorBadge color={wine.color} />
-                      <span className="font-serif text-xs font-bold tabular-nums text-gold">
+                    <div className="flex items-start gap-1.5">
+                      <span className="mt-0.5 shrink-0">
+                        <WineColorBadge color={wine.color} />
+                      </span>
+                      <span className="mt-0.5 shrink-0 font-serif text-xs font-bold tabular-nums text-gold">
                         {wine.vintage}
                       </span>
-                      <span className="truncate text-sm font-bold text-primary">{wine.name}</span>
+                      <span className="min-w-0 flex-1 line-clamp-2 break-words text-sm font-bold leading-snug text-primary">
+                        {wine.name}
+                      </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-secondary">
                       <span>{formatWineOrigin(wine)}</span>

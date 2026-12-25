@@ -38,6 +38,7 @@ vi.mock('@/services/storage/localCache', () => ({
 }));
 
 import { MemoryRouter } from 'react-router-dom';
+import * as nativeBridge from '@/services/native/nativeBridge';
 import { useWineStore } from '@/store/useWineStore';
 import { CellarMapPage } from '@/pages/CellarMapPage';
 import { HistoryPage } from '@/pages/HistoryPage';
@@ -45,6 +46,7 @@ import { InventoryPage } from '@/pages/InventoryPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { MoveBottlePicker } from '@/components/cellar/MoveBottlePicker';
+import { ShelfDetailDrawer } from '@/components/cellar/ShelfDetailDrawer';
 import { HistoryCard } from '@/components/history/HistoryCard';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
@@ -1788,5 +1790,63 @@ describe('Intake Modal Title, Default Intake Location & Collapsible Settings', (
     expect(dateInput.className).toContain('appearance-none');
     expect(dateInput.className).toContain('min-w-0');
     expect(dateInput.className).toContain('max-w-full');
+  });
+
+  it('wraps long wine names without truncation in WineDetailSheet and copies full name on title click', async () => {
+    const demoDb = createDemoDatabase();
+    const longName =
+      'Domaine de la Vougeraie Chassagne Montrachet 1er Cru Morgeot Clos de la Chapelle';
+    demoDb.wines[0] = { ...demoDb.wines[0], name: longName };
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test', toast: null });
+
+    const copySpy = vi.spyOn(nativeBridge, 'copyTextToClipboard').mockResolvedValue(true);
+
+    try {
+      render(<WineDetailSheet wineId={demoDb.wines[0].id} onClose={vi.fn()} />);
+
+      const heading = screen.getByRole('heading', { name: longName });
+      expect(heading.className).toContain('break-words');
+      expect(heading.className).not.toContain('truncate');
+
+      const copyBtn = screen.getByRole('button', { name: longName });
+      expect(copyBtn).toHaveAttribute('title', '탭하여 와인명 복사');
+      fireEvent.click(copyBtn);
+
+      await waitFor(() => expect(copySpy).toHaveBeenCalledWith(longName));
+      expect(useWineStore.getState().toast?.text).toBe('와인명을 복사했습니다.');
+    } finally {
+      copySpy.mockRestore();
+    }
+  });
+
+  it('allows 2-line wine names in ShelfDetailDrawer and wraps BottomSheet subtitle without truncation', () => {
+    const demoDb = createDemoDatabase();
+    const longName =
+      'Domaine de la Vougeraie Chassagne Montrachet 1er Cru Morgeot Clos de la Chapelle';
+    const targetBottle = demoDb.bottles.find((b) => b.status === 'IN_STOCK' && b.locationId)!;
+    const targetLocation = demoDb.locations.find((l) => l.id === targetBottle.locationId)!;
+    demoDb.wines = demoDb.wines.map((w) =>
+      w.id === targetBottle.wineId ? { ...w, name: longName } : w,
+    );
+    const targetWine = demoDb.wines.find((w) => w.id === targetBottle.wineId)!;
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    const { unmount } = render(
+      <ShelfDetailDrawer location={targetLocation} onClose={vi.fn()} />,
+    );
+
+    const wineNameEl = screen.getByText(longName);
+    expect(wineNameEl.className).toContain('line-clamp-2');
+    expect(wineNameEl.className).toContain('break-words');
+    expect(wineNameEl.className).not.toContain('truncate');
+    unmount();
+
+    // QuickConsumeModal subtitle에 들어가는 긴 와인명도 truncate 없이 줄바꿈 허용
+    render(
+      <QuickConsumeModal open wine={targetWine} bottles={[targetBottle]} onClose={vi.fn()} />,
+    );
+    const subtitleEl = screen.getByText(`${longName} (${targetWine.vintage})`);
+    expect(subtitleEl.className).toContain('break-words');
+    expect(subtitleEl.className).not.toContain('truncate');
   });
 });

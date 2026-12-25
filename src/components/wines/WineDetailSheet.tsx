@@ -14,6 +14,7 @@ import {
 } from '@/services/domain/wineHelpers';
 import { estimateDrinkingWindow } from '@/services/domain/drinkingWindowEstimator';
 import { PRESET_GRAPES } from '@/services/domain/grapeDictionary';
+import { copyTextToClipboard } from '@/services/native/nativeBridge';
 import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -39,6 +40,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
   const updateWineMaster = useWineStore((s) => s.updateWineMaster);
   const restoreBottleToStock = useWineStore((s) => s.restoreBottleToStock);
   const removeWineLabelPhoto = useWineStore((s) => s.removeWineLabelPhoto);
+  const showToast = useWineStore((s) => s.showToast);
 
   const [labelReplaceOpen, setLabelReplaceOpen] = useState(false);
   const [labelDeleteScopeOpen, setLabelDeleteScopeOpen] = useState(false);
@@ -298,12 +300,23 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
     }
   };
 
+  const handleCopyWineName = async () => {
+    const ok = await copyTextToClipboard(wine.name);
+    if (ok) {
+      showToast('와인명을 복사했습니다.', 'success');
+    } else {
+      showToast('클립보드 복사에 실패했습니다.', 'warning');
+    }
+  };
+
   return (
     <>
       <BottomSheet
         open={Boolean(wineId)}
         onClose={onClose}
         title={wine.name}
+        onTitleClick={() => void handleCopyWineName()}
+        titleHint="탭하여 와인명 복사"
         subtitle={`${wine.vintage} · ${formatWineOrigin(wine)}${sizeBadge ? ` · ${sizeBadge}` : ''}`}
         maxWidthClass="md:max-w-2xl"
       >
