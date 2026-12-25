@@ -228,7 +228,7 @@ wine-forest/
 │   │   ├── cellar/                 # AddLocationSheet(CapacityStepper 포함), ShelfCard, ShelfDetailDrawer, MoveBottlePicker, ShelfConfigModal (배치도는 CellarMapPage 통합)
 │   │   ├── history/                # HistoryCard (월별 타임라인·평점 정렬·더보기는 HistoryPage 통합)
 │   │   ├── settings/               # AiRecommendationSettingsCard (완전 무서버 BYOK Gemini · Serper.dev 설정)
-│   │   └── stats/                  # KpiGrid, ColorDonutChart, RegionBarChart, TrendChart, PriceDistChart
+│   │   └── stats/                  # KpiGrid, ColorDonutChart, RegionBarChart, GrapeBarChart, TrendChart, PriceDistChart
 │   ├── pages/
 │   │   ├── InventoryPage.tsx       # 탭 1 (기본 홈 + [리스트 공유] 진입점)
 │   │   ├── CellarMapPage.tsx       # 탭 2 (물리적 수직 셀러 캐비닛 배치도)
@@ -259,8 +259,9 @@ wine-forest/
 │   │   │   ├── localOnlyAdapter.ts # IndexedDB 기반 로컬 테스트 어댑터 (사진 Blob 포함)
 │   │   │   ├── syncEngine.ts       # Write Mutex 직렬화, 주간 자동 백업, pre_restore 복원
 │   │   │   ├── defaultTemplates.ts # 기본 선반 템플릿 & 데모 데이터
+│   │   │   ├── inStockSheetBuilder.ts # 보유 와인 Google 시트 16컬럼 RFC 4180 CSV 빌더
 │   │   │   └── localCache.ts       # IndexedDB v2 캐시 (appState, localBackups, photoCache)
-│   │   └── analytics/statsCalculator.ts # 순수 함수 통계 엔진 (230218 합산·3단계 산지·음용 적기 포함)
+│   │   └── analytics/statsCalculator.ts # 순수 함수 통계 엔진 (230218 합산·3단계 산지·품종 Top 10·음용 적기 포함)
 │   ├── store/
 │   │   └── useWineStore.ts         # Zustand 전역 스토어 + 고아 마스터 정리/중복 병합/사진 업로드
 │   ├── styles/
@@ -285,7 +286,12 @@ wine-forest/
 │   ├── auditFixes.test.tsx         # 전수 감사 회귀 검증(스키마·도메인·통계·동시성·복원·모달스택·프라이버시·스테일상태)
 │   ├── shareLink.test.tsx          # 무서버 공유 코덱·프라이버시 원천 제거·512KB/Zod 방어·만료·ShareListModal·SharedListPage 검증
 │   ├── wineRecommendation.test.tsx # BYOK aiConfig·Gemini 3.8 Flash Grounding·Serper.dev·CapacitorHttp/CORS·QuickAddModal AI 추천·WineDetailSheet AI 라벨 교체·SettingsPage 기준일 접힘/순서 검증
-│   └── test_bottle_cutout.py       # 보틀 누끼 다병 분할·인접 억제·350x500 WebP·다국어 퍼지 매칭·approved_labels·리뷰 서버·macOS Vision 검증
+│   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치/드래그/더블탭 줌·Ghost-Click 차단 검증
+│   ├── grapeSearch.test.tsx        # 포도 품종 사전·악센트 폴딩·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천 검증
+│   ├── sheetSync.test.tsx          # 보유 와인 Google 시트 16컬럼 CSV 생성·자동/수동 동기화 격리 검증
+│   ├── uxImprovements.test.tsx     # 12종 전 플랫폼 UX 개선(활성 필터 칩·실행 취소 토스트·연속 입고·선반 검색/직행·다병 일괄 이동·품종 차트·모바일 컴팩트·스와이프 단일 조율·PC / 단축키 등) 검증
+│   ├── test_bottle_cutout.py       # 보틀 누끼 다병 분할·인접 억제·350x500 WebP·다국어 퍼지 매칭·approved_labels·리뷰 서버·macOS Vision 검증
+│   └── test_instagram_review_importer.py # 인스타그램 후기·별점 오프라인 이식 도구 검증
 ├── docs/
 │   ├── SPEC_1_UI_ARCH.md           # 웹 작업지시서 1부
 │   ├── SPEC_2_DATA_EXEC.md         # 웹 작업지시서 2부
@@ -344,7 +350,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 ### Milestone 4: 셀러 배치도, 소비/선물 이력, 통계 대시보드 & 설정 화면
 * `CellarMapPage`: InVintory 스타일 멀티 컬러 점유 바, 정원 초과 경고(`-N`), 선반 드로어, 1탭 위치 이동 피커, 선반 설정 CRUD.
 * `HistoryPage`: 소비/선물 분리 타임라인 + `[↩️ 보유 복원]` 기능.
-* `StatsPage` + `statsCalculator.ts`: 보유 현황, **`23.02.18 이후 누적 지출`**, 소비/선물 분리 KPI, Recharts 4종 차트(클릭 시 목록 필터 드릴다운).
+* `StatsPage` + `statsCalculator.ts`: 보유 현황, **`23.02.18 이후 누적 지출`**, 소비/선물 분리 KPI, Recharts 5종 차트(색상·산지 3단계·품종별 Top 10 `GrapeBarChart`·월/연 추이·가격대 분포, 클릭 시 목록 필터 드릴다운).
 * `SettingsPage`: 동기화, 수동 백업/복원 목록, JSON 내보내기/가져오기, 기준일 설정.
 * **검증:** `tests/statsCalculator.test.ts` 작성(보유/소비/선물/230218 합산/평균가/프라이버시 검증) 및 통과.
 
@@ -361,7 +367,7 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·긴 와인명 줄바꿈 및 1탭 복사·`Wine Forest` 브랜드 홈 복귀·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단, 품종 사전·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천, 보유 와인 Google 시트 자동/수동 동기화) 100% 통과 (**13 suites / 128 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
+- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지·품종 Top 10, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이·다병 일괄 이동(`moveBottles`)·실행 취소 토스트, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·긴 와인명 줄바꿈 및 1탭 복사·`Wine Forest` 브랜드 홈 복귀·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단, 품종 사전·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천, 보유 와인 Google 시트 자동/수동 동기화, 12종 전 플랫폼 UX 개선 `tests/uxImprovements.test.tsx`) 100% 통과 (**14 suites / 140 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
 - [x] `npm run build` TypeScript/Vite 에러 및 경고 없이 완료, PWA 서비스워커(`dist/sw.js`) 정상 생성
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)

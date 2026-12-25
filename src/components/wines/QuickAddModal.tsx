@@ -46,6 +46,7 @@ import {
 import { pickImageFile } from '@/services/media/photoPicker';
 import { useWineStore, type WineLabelScope } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { AddLocationSheet } from '@/components/cellar/AddLocationSheet';
 import { GrapeDisplayBadge, GrapeInputSection } from './GrapeField';
 import {
@@ -179,6 +180,9 @@ export function QuickAddModal() {
   const [trackingManualOverride, setTrackingManualOverride] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const [continuedFromSave, setContinuedFromSave] = useState(false);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [addLocationOpen, setAddLocationOpen] = useState(false);
 
   const trackingSinceDate = db?.metadata.trackingSinceDate ?? '2023-02-18';
@@ -302,6 +306,8 @@ export function QuickAddModal() {
 
     setErrorMsg(null);
     setAddLocationOpen(false);
+    setConfirmDiscardOpen(false);
+    setContinuedFromSave(false);
     setShowExtra(false);
     setTrackingManualOverride(false);
     const today = getTodayIsoDate();
@@ -626,8 +632,64 @@ export function QuickAddModal() {
     setPriceStr(String(current + delta));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const resetForNextIntake = () => {
+    aiAbortRef.current?.abort();
+    imageDownloadAbortRef.current?.abort();
+    setAiLoading(false);
+    setAiRecommendation(null);
+    setAiError(null);
+    setAiNeedsConfig(false);
+    setAiMetaApplied(false);
+    setImageCandidates([]);
+    setImageSearchError(null);
+    setDownloadingCandidateId(null);
+    setCandidateCorsHintUrl(null);
+    setSelectedLabelScope('single');
+    prevMetaSnapshotRef.current = null;
+    replaceLabelPreview(null, null);
+    setErrorMsg(null);
+    setName('');
+    setVintage(String(new Date().getFullYear() - 3));
+    setQuantity(1);
+    setPriceStr('');
+    setProducer('');
+    setFxNote('');
+    setMemo('');
+    setGrapes([]);
+    setDwStartStr('');
+    setDwEndStr('');
+    setDwOverride(false);
+    setContinuedFromSave(true);
+    userEditedMetaRef.current = false;
+    setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  const effectivePresetWineId = continuedFromSave ? null : presetWineId;
+
+  const presetWineName = useMemo(() => {
+    if (!effectivePresetWineId || !db) return '';
+    return db.wines.find((w) => w.id === effectivePresetWineId)?.name ?? '';
+  }, [effectivePresetWineId, db]);
+
+  const isDirty = Boolean(
+    (effectivePresetWineId ? name.trim() !== presetWineName.trim() : name.trim().length > 0) ||
+      priceStr.trim() ||
+      memo.trim() ||
+      fxNote.trim() ||
+      selectedLabelBlob ||
+      (!effectivePresetWineId && grapes.length > 0),
+  );
+
+  const handleRequestClose = () => {
+    if (submitting) return;
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    closeQuickAdd();
+  };
+
+  const submitIntake = async (keepOpen: boolean) => {
     if (submitting) return;
     setErrorMsg(null);
 
@@ -697,11 +759,20 @@ export function QuickAddModal() {
             await uploadWineLabelPhoto(matched.id, selectedLabelBlob, effectiveScope);
           }
         }
-        closeQuickAdd();
+        if (keepOpen) {
+          resetForNextIntake();
+        } else {
+          closeQuickAdd();
+        }
       }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitIntake(false);
   };
 
   if (!isOpen || !db) return null;
@@ -716,7 +787,7 @@ export function QuickAddModal() {
     <>
     <BottomSheet
       open={isOpen}
-      onClose={closeQuickAdd}
+      onClose={handleRequestClose}
       title="와인 입고"
       subtitle="기존 와인은 자동완성으로 5초 만에 재입고할 수 있습니다."
       maxWidthClass="md:max-w-2xl"
@@ -738,6 +809,7 @@ export function QuickAddModal() {
             와인명 *
           </label>
           <input
+            ref={nameInputRef}
             id="add-wine-name"
             type="text"
             value={name}
@@ -1477,13 +1549,24 @@ export function QuickAddModal() {
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-xl bg-forest py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-forest-hover disabled:opacity-50"
-        >
-          {submitting ? '저장 중...' : `${quantity}병 셀러에 입고하기`}
-        </button>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => void submitIntake(true)}
+            className="rounded-xl border border-forest/40 bg-forest/[0.08] px-4 py-3 text-sm font-bold text-forest transition-colors hover:bg-forest/15 disabled:opacity-50 sm:shrink-0"
+            title="구입일·구매처·보관 위치를 유지한 채 다음 와인을 계속 입력합니다"
+          >
+            저장 후 계속
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="flex-1 rounded-xl bg-forest py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-forest-hover disabled:opacity-50"
+          >
+            {submitting ? '저장 중...' : `${quantity}병 셀러에 입고하기`}
+          </button>
+        </div>
       </form>
     </BottomSheet>
 
@@ -1492,6 +1575,19 @@ export function QuickAddModal() {
       onClose={() => setAddLocationOpen(false)}
       onCreated={(created) => {
         setLocationId(created.id);
+      }}
+    />
+
+    <ConfirmDialog
+      open={confirmDiscardOpen}
+      title="작성 중인 입고 내용을 닫을까요?"
+      message="입력한 와인 정보와 선택한 라벨 사진이 저장되지 않고 사라집니다."
+      confirmLabel="닫기"
+      tone="danger"
+      onCancel={() => setConfirmDiscardOpen(false)}
+      onConfirm={() => {
+        setConfirmDiscardOpen(false);
+        closeQuickAdd();
       }}
     />
     </>

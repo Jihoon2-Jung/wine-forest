@@ -7,6 +7,7 @@ import { AddLocationSheet } from './AddLocationSheet';
 interface MoveBottlePickerProps {
   open: boolean;
   bottleId: string | null;
+  siblingBottleIds?: string[];
   currentLocationId: string | null;
   wineLabel?: string;
   onClose: () => void;
@@ -15,18 +16,30 @@ interface MoveBottlePickerProps {
 export function MoveBottlePicker({
   open,
   bottleId,
+  siblingBottleIds,
   currentLocationId,
   wineLabel,
   onClose,
 }: MoveBottlePickerProps) {
   const db = useWineStore((s) => s.db);
-  const moveBottle = useWineStore((s) => s.moveBottle);
+  const moveBottles = useWineStore((s) => s.moveBottles);
   const [busy, setBusy] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [moveAllSiblings, setMoveAllSiblings] = useState(false);
+
+  const batchIds = useMemo(() => {
+    if (!bottleId) return [];
+    if (!siblingBottleIds || siblingBottleIds.length <= 1) return [bottleId];
+    return siblingBottleIds.includes(bottleId) ? siblingBottleIds : [bottleId, ...siblingBottleIds];
+  }, [bottleId, siblingBottleIds]);
+  const hasMultipleSiblings = batchIds.length > 1;
 
   useEffect(() => {
-    if (!open) setAddOpen(false);
-  }, [open]);
+    if (!open) {
+      setAddOpen(false);
+      setMoveAllSiblings(false);
+    }
+  }, [open, bottleId]);
 
   const grouped = useMemo(() => {
     if (!db) return [];
@@ -53,7 +66,8 @@ export function MoveBottlePicker({
     if (busy) return;
     setBusy(true);
     try {
-      await moveBottle(bottleId, locationId);
+      const targetIds = hasMultipleSiblings && moveAllSiblings ? batchIds : [bottleId];
+      await moveBottles(targetIds, locationId);
       onClose();
     } finally {
       setBusy(false);
@@ -69,6 +83,40 @@ export function MoveBottlePicker({
         subtitle={wineLabel ? `${wineLabel} — 이동할 선반을 1탭 선택하세요` : '이동할 선반을 선택하세요'}
       >
         <div className="space-y-4">
+          {hasMultipleSiblings && (
+            <div
+              className="grid grid-cols-2 gap-1.5 rounded-xl border border-subtle bg-elevated p-1"
+              role="radiogroup"
+              aria-label="이동 수량 범위"
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!moveAllSiblings}
+                onClick={() => setMoveAllSiblings(false)}
+                className={`rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
+                  !moveAllSiblings
+                    ? 'bg-surface text-primary shadow-sm'
+                    : 'text-secondary hover:text-primary'
+                }`}
+              >
+                이 병만 이동 (1병)
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={moveAllSiblings}
+                onClick={() => setMoveAllSiblings(true)}
+                className={`rounded-lg px-2.5 py-2 text-xs font-bold transition-colors ${
+                  moveAllSiblings
+                    ? 'bg-forest text-white shadow-sm'
+                    : 'text-secondary hover:text-primary'
+                }`}
+              >
+                같은 위치 {batchIds.length}병 모두 이동
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"

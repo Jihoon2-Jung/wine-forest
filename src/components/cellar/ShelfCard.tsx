@@ -6,6 +6,8 @@ interface ShelfCardProps {
   colorCounts: Record<WineColor, number>;
   totalCount: number;
   compactRack?: boolean;
+  searchActive?: boolean;
+  matchCount?: number;
   onSelect: (location: CellarLocation) => void;
 }
 
@@ -14,8 +16,12 @@ export function ShelfCard({
   colorCounts,
   totalCount,
   compactRack = false,
+  searchActive = false,
+  matchCount = 0,
   onSelect,
 }: ShelfCardProps) {
+  const isMatched = searchActive && matchCount > 0;
+  const isDimmed = searchActive && matchCount === 0;
   const remain = location.maxCapacity - totalCount;
   const isOverflow = remain < 0;
   const isFull = remain === 0 && location.maxCapacity > 0;
@@ -40,10 +46,12 @@ export function ShelfCard({
         type="button"
         onClick={() => onSelect(location)}
         className={`group flex w-full items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 text-left transition-all hover:border-forest/55 hover:shadow-card ${
-          isOverflow
-            ? 'border-status-danger/45 bg-status-danger/[0.03]'
-            : 'border-subtle'
-        }`}
+          isMatched
+            ? 'border-gold bg-gold/[0.08] ring-1 ring-gold/45'
+            : isOverflow
+              ? 'border-status-danger/45 bg-status-danger/[0.03]'
+              : 'border-subtle'
+        } ${isDimmed ? 'opacity-40' : ''}`}
       >
         {/* 선반 번호 */}
         <div className="w-16 shrink-0">
@@ -99,12 +107,19 @@ export function ShelfCard({
           </div>
         </div>
 
-        {/* 잔여/초과 상태 배지 */}
-        <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums ${badgeClass}`}
-        >
-          {badgeLabel}
-        </span>
+        {/* 잔여/초과 상태 배지 (검색 시 매칭 병 수 우선 강조) */}
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {isMatched && (
+            <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+              일치 {matchCount}병
+            </span>
+          )}
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold tabular-nums ${badgeClass}`}
+          >
+            {badgeLabel}
+          </span>
+        </div>
       </button>
     );
   }
@@ -114,8 +129,12 @@ export function ShelfCard({
       type="button"
       onClick={() => onSelect(location)}
       className={`group flex w-full flex-col gap-2.5 rounded-2xl border bg-surface p-3.5 text-left shadow-card transition-all hover:border-forest/45 hover:shadow-card-hover ${
-        isOverflow ? 'border-status-danger/40' : 'border-subtle'
-      }`}
+        isMatched
+          ? 'border-gold bg-gold/[0.08] ring-1 ring-gold/45'
+          : isOverflow
+            ? 'border-status-danger/40'
+            : 'border-subtle'
+      } ${isDimmed ? 'opacity-40' : ''}`}
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -126,11 +145,18 @@ export function ShelfCard({
             {location.displayName}
           </h3>
         </div>
-        <span
-          className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${badgeClass}`}
-        >
-          {badgeLabel}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          {isMatched && (
+            <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+              일치 {matchCount}병
+            </span>
+          )}
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${badgeClass}`}
+          >
+            {badgeLabel}
+          </span>
+        </div>
       </div>
 
       <div className="space-y-1.5">

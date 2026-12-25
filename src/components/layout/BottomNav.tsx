@@ -1,5 +1,5 @@
 import { BarChart3, Grid3x3, History, Plus, Wine } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 
 const LEFT_NAV_ITEMS = [
@@ -14,6 +14,7 @@ const RIGHT_NAV_ITEMS = [
 
 export function BottomNav() {
   const openQuickAdd = useWineStore((s) => s.openQuickAdd);
+  const location = useLocation();
 
   const renderTab = ({
     to,
@@ -30,6 +31,11 @@ export function BottomNav() {
       key={to}
       to={to}
       end={end}
+      onClick={() => {
+        if (location.pathname === to) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }}
       className={({ isActive }) =>
         `flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
           isActive ? 'text-forest' : 'text-secondary hover:text-primary'

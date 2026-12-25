@@ -10,7 +10,7 @@ import {
   Sun,
   Wine,
 } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useWineStore } from '@/store/useWineStore';
 import { SyncBadge } from '@/components/common/SyncBadge';
 import { useGoHome } from './TopHeader';
@@ -31,6 +31,7 @@ export function DesktopSidebar() {
   const openQuickAdd = useWineStore((s) => s.openQuickAdd);
   const lastSyncedModifiedTime = useWineStore((s) => s.lastSyncedModifiedTime);
   const goHome = useGoHome();
+  const location = useLocation();
 
   return (
     <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-subtle bg-surface lg:flex">
@@ -74,6 +75,11 @@ export function DesktopSidebar() {
             key={to}
             to={to}
             end={end}
+            onClick={() => {
+              if (location.pathname === to) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }
+            }}
             className={({ isActive }) =>
               `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
                 isActive

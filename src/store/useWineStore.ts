@@ -143,10 +143,16 @@ export interface ConsumeBottleInput {
 
 export type WineLabelScope = 'group' | 'single' | 'preserve_other_labels';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
+
 export interface ToastMessage {
   id: string;
   tone: 'info' | 'success' | 'warning' | 'error';
   text: string;
+  action?: ToastAction;
 }
 
 const PRIVACY_KEY = 'jh-wine-forest-privacy';
@@ -295,6 +301,7 @@ interface WineStoreState {
   quickAddPresetWineId: string | null;
   isQuickAddOpen: boolean;
   isShareModalOpen: boolean;
+  pendingCellarShelfId: string | null;
 
   // Lifecycle & Auth
   hydrate: () => Promise<void>;
@@ -329,6 +336,7 @@ interface WineStoreState {
   updateBottle: (bottleId: string, patch: Partial<Omit<BottleInstance, 'id' | 'wineId' | 'createdAt'>>) => Promise<void>;
   deleteBottle: (bottleId: string) => Promise<void>;
   moveBottle: (bottleId: string, targetLocationId: string | null) => Promise<void>;
+  moveBottles: (bottleIds: string[], targetLocationId: string | null) => Promise<void>;
   consumeOrGiftBottle: (input: ConsumeBottleInput) => Promise<CommitResult>;
   restoreBottleToStock: (bottleId: string, targetLocationId: string | null) => Promise<void>;
   updateTastingRecord: (
@@ -369,7 +377,14 @@ interface WineStoreState {
   closeQuickAdd: () => void;
   openShareModal: () => void;
   closeShareModal: () => void;
-  showToast: (text: string, tone?: ToastMessage['tone']) => void;
+  requestOpenCellarShelf: (shelfId: string) => void;
+  clearPendingCellarShelf: () => void;
+  showToast: (
+    text: string,
+    tone?: ToastMessage['tone'],
+    action?: ToastAction,
+    durationMs?: number,
+  ) => void;
   clearToast: () => void;
 }
 
@@ -540,6 +555,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
   const commitMutation = async (
     nextDb: WineDatabase,
     successToast?: string,
+    successToastAction?: ToastAction,
   ): Promise<CommitResult> => {
     const state = get();
     const nowIso = new Date().toISOString();
@@ -677,9 +693,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         get().showToast(
           `${successToast ? `${successToast} · ` : ''}주간 자동 백업 완료 (${result.autoBackupCreated.name})`,
           'success',
+          successToastAction,
         );
       } else if (successToast) {
-        get().showToast(successToast, 'success');
+        get().showToast(successToast, 'success', successToastAction);
       }
       return 'synced';
     } catch (err) {
@@ -743,6 +760,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     quickAddPresetWineId: null,
     isQuickAddOpen: false,
     isShareModalOpen: false,
+    pendingCellarShelfId: null,
 
     hydrate: async () => {
       const theme = get().theme;
@@ -1932,15 +1950,28 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     },
 
     moveBottle: async (bottleId, targetLocationId) => {
+      await get().moveBottles([bottleId], targetLocationId);
+    },
+
+    moveBottles: async (bottleIds, targetLocationId) => {
       const db = get().db;
-      if (!db) return;
+      if (!db || bottleIds.length === 0) return;
+      const targetSet = new Set(bottleIds);
+      const validCount = db.bottles.filter((b) => targetSet.has(b.id)).length;
+      if (validCount === 0) return;
+
       const now = new Date().toISOString();
       const locName =
         db.locations.find((l) => l.id === targetLocationId)?.displayName ?? '미지정';
       const nextBottles = db.bottles.map((b) =>
-        b.id === bottleId ? { ...b, locationId: targetLocationId, updatedAt: now } : b,
+        targetSet.has(b.id) ? { ...b, locationId: targetLocationId, updatedAt: now } : b,
       );
-      await commitMutation({ ...db, bottles: nextBottles }, `${locName}(으)로 이동했습니다.`);
+      await commitMutation(
+        { ...db, bottles: nextBottles },
+        validCount > 1
+          ? `${validCount}병을 ${locName}(으)로 이동했습니다.`
+          : `${locName}(으)로 이동했습니다.`,
+      );
     },
 
     consumeOrGiftBottle: async ({
@@ -1956,10 +1987,15 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     }) => {
       const db = get().db;
       if (!db) return 'invalid';
-      if (!db.bottles.some((b) => b.id === bottleId)) {
+      const targetBottle = db.bottles.find((b) => b.id === bottleId);
+      if (!targetBottle) {
         get().showToast('대상 병 기록을 찾을 수 없습니다.', 'warning');
         return 'invalid';
       }
+      const prevLocationId =
+        targetBottle.locationId && db.locations.some((l) => l.id === targetBottle.locationId)
+          ? targetBottle.locationId
+          : null;
       const now = new Date().toISOString();
       const nextBottles = db.bottles.map((b) =>
         b.id === bottleId
@@ -1992,6 +2028,10 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           tastings: [newTasting, ...filteredTastings],
         },
         type === 'CONSUMED' ? '소비 완료 처리했습니다.' : '선물·양도 처리했습니다.',
+        {
+          label: '실행 취소',
+          onClick: () => get().restoreBottleToStock(bottleId, prevLocationId),
+        },
       );
     },
 
@@ -2755,14 +2795,19 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
     closeShareModal: () => set({ isShareModalOpen: false }),
 
-    showToast: (text, tone = 'info') => {
+    requestOpenCellarShelf: (shelfId) => set({ pendingCellarShelfId: shelfId }),
+
+    clearPendingCellarShelf: () => set({ pendingCellarShelfId: null }),
+
+    showToast: (text, tone = 'info', action, durationMs) => {
       const id = generateId();
-      set({ toast: { id, text, tone } });
+      set({ toast: { id, text, tone, action } });
+      const timeout = durationMs ?? (action ? 5000 : 3600);
       setTimeout(() => {
         if (get().toast?.id === id) {
           set({ toast: null });
         }
-      }, 3600);
+      }, timeout);
     },
 
     clearToast: () => set({ toast: null }),

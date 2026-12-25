@@ -1,5 +1,5 @@
 import { Clock, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { WINE_COLORS, WINE_COLOR_LABELS, type WineColor } from '@/types/schema';
 import {
   useWineStore,
@@ -7,7 +7,7 @@ import {
   type InventorySortKey,
   type RatingFilterKey,
 } from '@/store/useWineStore';
-import { RATING_FILTER_OPTIONS } from '@/services/domain/wineHelpers';
+import { RATING_FILTER_LABELS, RATING_FILTER_OPTIONS } from '@/services/domain/wineHelpers';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import {
   getWineColorBorderCssVar,
@@ -26,6 +26,13 @@ export const INVENTORY_SORT_OPTIONS: Array<{ value: InventorySortKey; label: str
   { value: 'name_asc', label: '가나다순' },
 ];
 
+const DRINKING_WINDOW_CHIP_LABELS: Record<Exclude<DrinkingWindowFilter, ''>, string> = {
+  ready_now: '지금 적기',
+  closing_soon: '마감 임박',
+  past_peak: '적기 경과',
+  too_young: '숙성 중',
+};
+
 interface FilterBarProps {
   resultCount?: number;
 }
@@ -37,6 +44,29 @@ export function FilterBar({ resultCount }: FilterBarProps) {
   const resetFilters = useWineStore((s) => s.resetFilters);
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // PC 웹 단축키: '/' 입력 시 검색창 즉시 포커스 (입력 필드·열린 모달 제외)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement ||
+        (active instanceof HTMLElement && active.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"]')) return;
+      e.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   const { countryCounts, regionCounts, subRegionCounts, grapeCounts, zones } = useMemo(() => {
     if (!db) {
@@ -129,6 +159,67 @@ export function FilterBar({ resultCount }: FilterBarProps) {
     filters.drinkingWindow === 'ready_now' ||
     filters.sortBy === 'rating_desc';
 
+  const activeDetailChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onRemove: () => void }> = [];
+    if (filters.country) {
+      chips.push({
+        key: 'country',
+        label: filters.country,
+        onRemove: () => setFilters({ country: '', region: '', subRegion: '' }),
+      });
+    }
+    if (filters.region) {
+      chips.push({
+        key: 'region',
+        label: filters.region,
+        onRemove: () => setFilters({ region: '', subRegion: '' }),
+      });
+    }
+    if (filters.subRegion) {
+      chips.push({
+        key: 'subRegion',
+        label: filters.subRegion,
+        onRemove: () => setFilters({ subRegion: '' }),
+      });
+    }
+    if (filters.grape) {
+      chips.push({
+        key: 'grape',
+        label: filters.grapePrimaryOnly ? `${filters.grape}(주품종)` : filters.grape,
+        onRemove: () => setFilters({ grape: '', grapePrimaryOnly: false }),
+      });
+    }
+    if (filters.zone) {
+      chips.push({
+        key: 'zone',
+        label: filters.zone === '__UNASSIGNED__' ? '보관: 미지정' : `보관: ${filters.zone}`,
+        onRemove: () => setFilters({ zone: '' }),
+      });
+    }
+    if (filters.drinkingWindow && filters.drinkingWindow !== 'ready_now') {
+      chips.push({
+        key: 'drinkingWindow',
+        label: DRINKING_WINDOW_CHIP_LABELS[filters.drinkingWindow],
+        onRemove: () => setFilters({ drinkingWindow: '' }),
+      });
+    }
+    if (filters.ratingFilter !== 'ALL') {
+      chips.push({
+        key: 'ratingFilter',
+        label: RATING_FILTER_LABELS[filters.ratingFilter],
+        onRemove: () => setFilters({ ratingFilter: 'ALL' }),
+      });
+    }
+    if (filters.includeOutOfStock) {
+      chips.push({
+        key: 'includeOutOfStock',
+        label: '품절 포함',
+        onRemove: () => setFilters({ includeOutOfStock: false }),
+      });
+    }
+    return chips;
+  }, [filters, setFilters]);
+
   return (
     <div className="space-y-2">
       {/* 1줄: 검색창 + 상세 필터 버튼 통합 */}
@@ -136,6 +227,7 @@ export function FilterBar({ resultCount }: FilterBarProps) {
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
           <input
+            ref={searchInputRef}
             type="search"
             value={filters.query}
             onChange={(e) => setFilters({ query: e.target.value })}
@@ -259,6 +351,27 @@ export function FilterBar({ resultCount }: FilterBarProps) {
           </button>
         )}
       </div>
+
+      {/* 활성 상세 필터 칩 (1탭 개별 해제) */}
+      {activeDetailChips.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 pt-0.5"
+          aria-label="적용 중인 상세 필터"
+        >
+          {activeDetailChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={chip.onRemove}
+              aria-label={`${chip.label} 필터 해제`}
+              className="inline-flex items-center gap-1 rounded-full border border-forest/35 bg-forest/[0.1] px-2.5 py-1 text-[11px] font-bold text-forest transition-colors hover:bg-forest/15"
+            >
+              <span>{chip.label}</span>
+              <X className="h-3 w-3 opacity-80" aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 상세 필터 바텀 시트 */}
       <BottomSheet

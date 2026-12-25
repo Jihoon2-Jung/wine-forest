@@ -10,9 +10,16 @@ interface BottleRowProps {
   locationName: string;
   onConsume: (bottleId: string) => void;
   onMove: (bottleId: string) => void;
+  onLocationClick?: (locationId: string | null) => void;
 }
 
-export function BottleRow({ bottle, locationName, onConsume, onMove }: BottleRowProps) {
+export function BottleRow({
+  bottle,
+  locationName,
+  onConsume,
+  onMove,
+  onLocationClick,
+}: BottleRowProps) {
   const updateBottle = useWineStore((s) => s.updateBottle);
   const deleteBottle = useWineStore((s) => s.deleteBottle);
 
@@ -147,10 +154,22 @@ export function BottleRow({ bottle, locationName, onConsume, onMove }: BottleRow
       <div className="flex flex-col gap-2 rounded-xl border border-subtle bg-elevated/45 p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="inline-flex items-center gap-1 rounded-md bg-forest/[0.12] px-2 py-0.5 font-bold text-forest">
-              <MapPin className="h-3 w-3" />
-              {locationName}
-            </span>
+            {onLocationClick ? (
+              <button
+                type="button"
+                onClick={() => onLocationClick(bottle.locationId)}
+                title="셀러 배치도에서 이 보관 위치 보기"
+                className="inline-flex items-center gap-1 rounded-md bg-forest/[0.12] px-2 py-0.5 font-bold text-forest transition-colors hover:bg-forest/20"
+              >
+                <MapPin className="h-3 w-3" />
+                <span>{locationName}</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-md bg-forest/[0.12] px-2 py-0.5 font-bold text-forest">
+                <MapPin className="h-3 w-3" />
+                {locationName}
+              </span>
+            )}
             <span className="tabular-nums text-secondary">
               {bottle.purchaseDate ?? '구입일 미상'}
               {bottle.purchaseDateUncertain ? ' (?)' : ''}
@@ -162,13 +181,15 @@ export function BottleRow({ bottle, locationName, onConsume, onMove }: BottleRow
           </div>
 
           {(bottle.fxNote || bottle.memo) && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-secondary">
+            <div className="flex flex-wrap items-start gap-2 text-[11px] text-secondary">
               {bottle.fxNote && (
-                <span className="rounded bg-surface px-1.5 py-0.5 border border-subtle">
+                <span className="shrink-0 rounded border border-subtle bg-surface px-1.5 py-0.5">
                   <FxNoteText note={bottle.fxNote} />
                 </span>
               )}
-              {bottle.memo && <MemoText text={bottle.memo} className="truncate" />}
+              {bottle.memo && (
+                <MemoText text={bottle.memo} className="min-w-0 break-words leading-relaxed" />
+              )}
             </div>
           )}
         </div>

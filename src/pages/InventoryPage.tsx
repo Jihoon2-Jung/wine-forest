@@ -65,6 +65,19 @@ export function buildFilterSummaryText(filters: InventoryFilters): string | unde
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 
+const COMPACT_VIEW_STORAGE_KEY = 'jh-wine-forest-compact-view';
+
+function loadInitialCompactView(): boolean {
+  try {
+    if (typeof window !== 'undefined' && typeof window.localStorage?.getItem === 'function') {
+      return window.localStorage.getItem(COMPACT_VIEW_STORAGE_KEY) === 'true';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
 export function InventoryPage() {
   const db = useWineStore((s) => s.db);
   const filters = useWineStore((s) => s.filters);
@@ -78,9 +91,30 @@ export function InventoryPage() {
 
   const [selectedWineId, setSelectedWineId] = useState<string | null>(null);
   const [quickConsumeWineId, setQuickConsumeWineId] = useState<string | null>(null);
-  const [compactView, setCompactView] = useState(false);
+  const [compactView, setCompactView] = useState<boolean>(loadInitialCompactView);
+  const [swipedWineId, setSwipedWineId] = useState<string | null>(null);
+
+  const updateCompactView = (next: boolean) => {
+    setCompactView(next);
+    setSwipedWineId(null);
+    try {
+      if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') {
+        window.localStorage.setItem(COMPACT_VIEW_STORAGE_KEY, String(next));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   useEffect(() => () => closeShareModal(), [closeShareModal]);
+
+  // 목록 스크롤 시작 시 열려있던 스와이프 카드 자동 닫힘
+  useEffect(() => {
+    if (!swipedWineId) return;
+    const handleScroll = () => setSwipedWineId(null);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [swipedWineId]);
 
   const filterSummary = useMemo(() => buildFilterSummaryText(filters), [filters]);
 
@@ -315,6 +349,21 @@ export function InventoryPage() {
             <ChevronDown className="pointer-events-none absolute right-1.5 h-3.5 w-3.5 text-secondary" />
           </div>
 
+          {/* 모바일용 카드/컴팩트 보기 전환 토글 */}
+          <button
+            type="button"
+            onClick={() => updateCompactView(!compactView)}
+            aria-label={compactView ? '카드 보기로 전환' : '컴팩트 보기로 전환'}
+            title={compactView ? '카드 보기' : '컴팩트 보기'}
+            className={`inline-flex items-center justify-center rounded-lg border p-1.5 transition-colors md:hidden ${
+              compactView
+                ? 'border-forest/50 bg-forest/10 text-forest'
+                : 'border-subtle/80 bg-surface/85 text-secondary hover:text-primary'
+            }`}
+          >
+            {compactView ? <LayoutGrid className="h-3.5 w-3.5" /> : <List className="h-3.5 w-3.5" />}
+          </button>
+
           {/* 데스크톱(lg+)용 공유 버튼 (모바일에서는 TopHeader 우측 아이콘으로 통합) */}
           <button
             type="button"
@@ -331,7 +380,7 @@ export function InventoryPage() {
           <div className="hidden items-center gap-0.5 rounded-lg border border-subtle bg-elevated p-0.5 md:flex">
             <button
               type="button"
-              onClick={() => setCompactView(false)}
+              onClick={() => updateCompactView(false)}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                 !compactView ? 'bg-surface text-primary shadow-sm' : 'text-secondary hover:text-primary'
               }`}
@@ -341,7 +390,7 @@ export function InventoryPage() {
             </button>
             <button
               type="button"
-              onClick={() => setCompactView(true)}
+              onClick={() => updateCompactView(true)}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
                 compactView ? 'bg-surface text-primary shadow-sm' : 'text-secondary hover:text-primary'
               }`}
@@ -406,6 +455,8 @@ export function InventoryPage() {
             <WineGroupCard
               key={group.wine.id}
               group={group}
+              isSwipeOpen={swipedWineId === group.wine.id}
+              onSwipeOpenChange={setSwipedWineId}
               onOpenDetail={setSelectedWineId}
               onQuickConsume={(g) => setQuickConsumeWineId(g.wine.id)}
             />

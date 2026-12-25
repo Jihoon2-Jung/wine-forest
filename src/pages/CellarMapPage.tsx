@@ -1,6 +1,7 @@
-import { AlertCircle, ArrowUp, Plus, SlidersHorizontal } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ArrowUp, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { type CellarLocation, type WineColor } from '@/types/schema';
+import { foldLatinAccents, matchesGrapeQuery } from '@/services/domain/grapeDictionary';
 import { useWineStore } from '@/store/useWineStore';
 import { AddLocationSheet } from '@/components/cellar/AddLocationSheet';
 import { ShelfCard } from '@/components/cellar/ShelfCard';
@@ -52,11 +53,33 @@ interface CabinetGroup {
 
 export function CellarMapPage() {
   const db = useWineStore((s) => s.db);
+  const pendingCellarShelfId = useWineStore((s) => s.pendingCellarShelfId);
+  const clearPendingCellarShelf = useWineStore((s) => s.clearPendingCellarShelf);
   const [selectedZone, setSelectedZone] = useState<string>('ALL');
   const [selectedShelfId, setSelectedShelfId] = useState<string | null>(null);
   const [showUnassigned, setShowUnassigned] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
   const [addLocationOpen, setAddLocationOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearch = useDeferredValue(searchQuery.trim().toLowerCase());
+
+  // WineDetailSheet의 위치 배지 탭으로 진입한 경우 해당 선반 드로어 자동 오픈
+  useEffect(() => {
+    if (!pendingCellarShelfId || !db) return;
+    if (pendingCellarShelfId === '__UNASSIGNED__') {
+      setSelectedZone('ALL');
+      setSelectedShelfId(null);
+      setShowUnassigned(true);
+    } else {
+      const targetLoc = db.locations.find((l) => l.id === pendingCellarShelfId);
+      if (targetLoc) {
+        setSelectedZone(targetLoc.zone);
+        setShowUnassigned(false);
+        setSelectedShelfId(targetLoc.id);
+      }
+    }
+    clearPendingCellarShelf();
+  }, [clearPendingCellarShelf, db, pendingCellarShelfId]);
 
   const { cabinets, totalUsed, totalCapacity, unassignedCount } = useMemo(() => {
     if (!db) {
@@ -162,6 +185,48 @@ export function CellarMapPage() {
     [db, selectedShelfId],
   );
 
+  // 선반 내 와인 찾기: 검색어와 매칭되는 선반별 병 수 집계
+  const { shelfMatchCounts, matchedShelfCount, matchedBottleCount, matchedUnassignedCount } =
+    useMemo(() => {
+      const counts = new Map<string, number>();
+      if (!db || !deferredSearch) {
+        return {
+          shelfMatchCounts: counts,
+          matchedShelfCount: 0,
+          matchedBottleCount: 0,
+          matchedUnassignedCount: 0,
+        };
+      }
+      const foldedQ = foldLatinAccents(deferredSearch);
+      const wineMap = new Map(db.wines.map((w) => [w.id, w]));
+      let totalMatchedBottles = 0;
+      let unassignedMatches = 0;
+
+      for (const b of db.bottles) {
+        if (b.status !== 'IN_STOCK') continue;
+        const wine = wineMap.get(b.wineId);
+        if (!wine) continue;
+        const matched =
+          matchesGrapeQuery(wine.grapes, deferredSearch) ||
+          foldLatinAccents(
+            `${wine.name} ${wine.producer ?? ''} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${b.purchaseSource} ${b.memo ?? ''}`,
+          ).includes(foldedQ);
+        if (!matched) continue;
+        totalMatchedBottles += 1;
+        if (b.locationId) {
+          counts.set(b.locationId, (counts.get(b.locationId) ?? 0) + 1);
+        } else {
+          unassignedMatches += 1;
+        }
+      }
+      return {
+        shelfMatchCounts: counts,
+        matchedShelfCount: counts.size + (unassignedMatches > 0 ? 1 : 0),
+        matchedBottleCount: totalMatchedBottles,
+        matchedUnassignedCount: unassignedMatches,
+      };
+    }, [db, deferredSearch]);
+
   if (!db) return null;
 
   const visibleCabinets =
@@ -203,6 +268,44 @@ export function CellarMapPage() {
         </div>
       </div>
 
+      {/* 셀러 내 와인 위치 검색창 (매칭 선반 하이라이트) */}
+      <div className="space-y-1.5">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="선반에서 와인 찾기 (와인명, 품종, 빈티지, 지역)"
+            aria-label="선반 내 와인 찾기"
+            className="w-full rounded-2xl border border-subtle bg-surface py-2.5 pl-10 pr-9 text-base text-primary shadow-card placeholder:text-secondary/70 focus:border-forest focus:outline-none sm:text-xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="셀러 검색어 지우기"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-secondary hover:bg-elevated hover:text-primary"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        {deferredSearch && (
+          <p className="px-1 text-xs font-semibold text-secondary tabular-nums">
+            {matchedBottleCount > 0 ? (
+              <>
+                <strong className="text-gold">{matchedShelfCount}개 보관 위치</strong>에서 총{' '}
+                <strong className="text-forest">{matchedBottleCount}병</strong>을 찾았습니다.
+                강조된 선반을 눌러 위치를 확인하세요.
+              </>
+            ) : (
+              '보유 중인 선반에서 일치하는 와인을 찾지 못했습니다.'
+            )}
+          </p>
+        )}
+      </div>
+
       {/* 셀러/보관처 세그먼트 탭 (삼성 → LG → 냉장고 신선 → 거실 순) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         <button
@@ -237,11 +340,20 @@ export function CellarMapPage() {
         <button
           type="button"
           onClick={() => setShowUnassigned(true)}
-          className="flex w-full items-center justify-between rounded-2xl border border-status-warn/40 bg-status-warn/10 px-4 py-3 text-left text-xs transition-colors hover:bg-status-warn/15"
+          className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left text-xs transition-colors ${
+            deferredSearch && matchedUnassignedCount > 0
+              ? 'border-gold bg-gold/15 ring-1 ring-gold/45'
+              : 'border-status-warn/40 bg-status-warn/10 hover:bg-status-warn/15'
+          }`}
         >
           <span className="flex items-center gap-2 font-bold text-primary">
             <AlertCircle className="h-4 w-4 text-status-warn" />
             보관 위치가 미지정된 와인이 {unassignedCount}병 있습니다
+            {deferredSearch && matchedUnassignedCount > 0 && (
+              <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                일치 {matchedUnassignedCount}병
+              </span>
+            )}
           </span>
           <span className="font-bold text-forest">정리하기 →</span>
         </button>
@@ -326,6 +438,8 @@ export function CellarMapPage() {
                           colorCounts={shelfStat.colorCounts}
                           totalCount={shelfStat.totalCount}
                           compactRack={!isSingleShelf}
+                          searchActive={Boolean(deferredSearch)}
+                          matchCount={shelfMatchCounts.get(shelfStat.location.id) ?? 0}
                           onSelect={(loc) => setSelectedShelfId(loc.id)}
                         />
                       </div>
@@ -350,6 +464,7 @@ export function CellarMapPage() {
       <ShelfDetailDrawer
         location={selectedShelf}
         unassignedMode={showUnassigned}
+        highlightQuery={searchQuery}
         onClose={() => {
           setSelectedShelfId(null);
           setShowUnassigned(false);

@@ -40,6 +40,7 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
   const updateWineMaster = useWineStore((s) => s.updateWineMaster);
   const restoreBottleToStock = useWineStore((s) => s.restoreBottleToStock);
   const removeWineLabelPhoto = useWineStore((s) => s.removeWineLabelPhoto);
+  const requestOpenCellarShelf = useWineStore((s) => s.requestOpenCellarShelf);
   const showToast = useWineStore((s) => s.showToast);
 
   const [labelReplaceOpen, setLabelReplaceOpen] = useState(false);
@@ -609,6 +610,10 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
                     locationName={b.locationId ? locationMap.get(b.locationId) ?? '미지정' : '미지정'}
                     onConsume={(id) => setConsumeBottleId(id)}
                     onMove={(id) => setMoveBottleId(id)}
+                    onLocationClick={(locId) => {
+                      onClose();
+                      requestOpenCellarShelf(locId ?? '__UNASSIGNED__');
+                    }}
                   />
                 ))}
               </div>
@@ -735,6 +740,13 @@ export function WineDetailSheet({ wineId, onClose }: WineDetailSheetProps) {
       <MoveBottlePicker
         open={Boolean(moveBottleId)}
         bottleId={moveBottleId}
+        siblingBottleIds={
+          moveTargetBottle
+            ? inStockBottles
+                .filter((b) => b.locationId === moveTargetBottle.locationId)
+                .map((b) => b.id)
+            : undefined
+        }
         currentLocationId={moveTargetBottle?.locationId ?? null}
         wineLabel={`${wine.name} (${wine.vintage})`}
         onClose={() => setMoveBottleId(null)}

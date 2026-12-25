@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { KeyRound } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowUp, KeyRound } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isNativeAuth } from '@/services/auth/googleAuth';
 import { initAndroidBackButton, initAppLifecycleListeners } from '@/services/native/nativeBridge';
@@ -18,11 +18,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const reauthenticateAndSync = useWineStore((s) => s.reauthenticateAndSync);
   const syncOnForegroundResume = useWineStore((s) => s.syncOnForegroundResume);
   const showToast = useWineStore((s) => s.showToast);
+  const pendingCellarShelfId = useWineStore((s) => s.pendingCellarShelfId);
+
+  const [showScrollTop, setShowScrollTop] = useState(false);
 
   const location = useLocation();
   const navigate = useNavigate();
   const pathnameRef = useRef(location.pathname);
   pathnameRef.current = location.pathname;
+
+  // 와인 상세 시트 등에서 특정 셀러 선반 열기를 요청하면 /cellar로 자동 이동
+  useEffect(() => {
+    if (pendingCellarShelfId && location.pathname !== '/cellar') {
+      navigate('/cellar');
+    }
+  }, [pendingCellarShelfId, location.pathname, navigate]);
+
+  // 스크롤 400px 초과 시 우측 하단 '맨 위로 이동' 플로팅 버튼 표시
+  useEffect(() => {
+    const updateScrollTopVisibility = () => {
+      setShowScrollTop(window.scrollY > 400);
+    };
+    updateScrollTopVisibility();
+    window.addEventListener('scroll', updateScrollTopVisibility, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateScrollTopVisibility);
+    };
+  }, [location.pathname]);
 
   useEffect(() => {
     let active = true;
@@ -101,6 +123,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="맨 위로 이동"
+          title="맨 위로 이동"
+          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-20 flex h-10 w-10 items-center justify-center rounded-full border border-subtle bg-surface/95 text-primary shadow-card backdrop-blur-md transition-all hover:border-forest/50 hover:text-forest active:scale-95 lg:right-6 lg:bottom-6"
+        >
+          <ArrowUp className="h-[18px] w-[18px]" />
+        </button>
+      )}
 
       <BottomNav />
       <QuickAddModal />

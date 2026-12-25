@@ -1,4 +1,4 @@
-import { ChevronDown, History, Search } from 'lucide-react';
+import { ChevronDown, History, RotateCcw, Search, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { BottleInstance, TastingRecord, WineMaster } from '@/types/schema';
 import {
@@ -9,6 +9,7 @@ import {
 import { foldLatinAccents, matchesGrapeQuery } from '@/services/domain/grapeDictionary';
 import { useWineStore } from '@/store/useWineStore';
 import { HistoryCard } from '@/components/history/HistoryCard';
+import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 
 interface EnrichedHistoryItem {
   tasting: TastingRecord;
@@ -27,7 +28,25 @@ export function HistoryPage() {
   const [sortBy, setSortBy] = useState<'date_desc' | 'rating_desc'>('date_desc');
   const [query, setQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const [selectedWineId, setSelectedWineId] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+
+  const hasActiveFilter =
+    typeFilter !== 'ALL' ||
+    yearFilter !== 'ALL' ||
+    ratingFilter !== 'ALL' ||
+    noteFilter !== 'ALL' ||
+    sortBy !== 'date_desc' ||
+    Boolean(query.trim());
+
+  const resetHistoryFilters = () => {
+    setTypeFilter('ALL');
+    setYearFilter('ALL');
+    setRatingFilter('ALL');
+    setNoteFilter('ALL');
+    setSortBy('date_desc');
+    setQuery('');
+  };
 
   const handleRatingFilterChange = (next: RatingFilterKey) => {
     setRatingFilter(next);
@@ -226,15 +245,25 @@ export function HistoryPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative min-w-[200px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-secondary" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="와인명, 품종, 모임, 동반자, 시음노트, 메모 검색..."
-              className="w-full rounded-xl border border-subtle bg-elevated py-2 pl-9 pr-3 text-xs text-primary focus:border-forest focus:outline-none"
+              className="w-full rounded-xl border border-subtle bg-elevated py-2 pl-9 pr-8 text-base text-primary focus:border-forest focus:outline-none sm:text-xs"
             />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-secondary hover:bg-surface hover:text-primary"
+                aria-label="이력 검색어 지우기"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <select
@@ -296,6 +325,18 @@ export function HistoryPage() {
             <option value="date_desc">최신순</option>
             <option value="rating_desc">평점 높은순</option>
           </select>
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetHistoryFilters}
+              className="inline-flex items-center gap-1 rounded-xl border border-burgundy/30 bg-burgundy/10 px-3 py-2 text-xs font-bold text-burgundy transition-colors hover:bg-burgundy/15"
+              title="이력 필터 초기화"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>초기화</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -303,10 +344,24 @@ export function HistoryPage() {
       {groupedTimeline.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-subtle bg-surface/60 px-6 py-16 text-center">
           <History className="h-8 w-8 text-secondary" />
-          <p className="mt-3 text-sm font-bold text-primary">표시할 이력이 없습니다</p>
-          <p className="mt-1 text-xs text-secondary">
-            와인 목록에서 병을 소비하거나 선물 처리하면 이곳에 타임라인으로 기록됩니다.
+          <p className="mt-3 text-sm font-bold text-primary">
+            {hasActiveFilter ? '조건에 맞는 이력이 없습니다' : '표시할 이력이 없습니다'}
           </p>
+          <p className="mt-1 text-xs text-secondary">
+            {hasActiveFilter
+              ? '검색어나 필터 조건을 초기화해 보세요.'
+              : '와인 목록에서 병을 소비하거나 선물 처리하면 이곳에 타임라인으로 기록됩니다.'}
+          </p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetHistoryFilters}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-surface px-4 py-2 text-xs font-bold text-primary hover:bg-elevated"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>필터 초기화</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-6">
@@ -332,6 +387,7 @@ export function HistoryPage() {
                     bottle={item.bottle}
                     wine={item.wine}
                     locations={sortedLocations}
+                    onOpenWineDetail={setSelectedWineId}
                   />
                 ))}
               </div>
@@ -363,6 +419,7 @@ export function HistoryPage() {
           )}
         </div>
       )}
+      <WineDetailSheet wineId={selectedWineId} onClose={() => setSelectedWineId(null)} />
     </div>
   );
 }

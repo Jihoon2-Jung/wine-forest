@@ -5,6 +5,7 @@ import type { WineColor } from '@/types/schema';
 import {
   calculateColorDistribution,
   calculateDrinkingWindowSummary,
+  calculateGrapeTop10,
   calculateKpiSummary,
   calculatePriceDistribution,
   calculatePurchaseVsConsumptionTrend,
@@ -14,6 +15,7 @@ import {
 import { useWineStore, type DrinkingWindowFilter } from '@/store/useWineStore';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { ColorDonutChart } from '@/components/stats/ColorDonutChart';
+import { GrapeBarChart } from '@/components/stats/GrapeBarChart';
 import { KpiGrid } from '@/components/stats/KpiGrid';
 import { PriceDistChart } from '@/components/stats/PriceDistChart';
 import { RegionBarChart } from '@/components/stats/RegionBarChart';
@@ -36,6 +38,8 @@ export default function StatsPage() {
       countries: calculateRegionTop10(db, 'country'),
       regions: calculateRegionTop10(db, 'region'),
       subRegions: calculateRegionTop10(db, 'subRegion'),
+      primaryGrapes: calculateGrapeTop10(db, 'primary'),
+      allGrapes: calculateGrapeTop10(db, 'all'),
       monthlyTrend: calculatePurchaseVsConsumptionTrend(db, 'monthly_12'),
       yearlyTrend: calculatePurchaseVsConsumptionTrend(db, 'yearly'),
       priceDist: calculatePriceDistribution(db),
@@ -68,6 +72,12 @@ export default function StatsPage() {
   const handleDrillDrinkingWindow = (filter: DrinkingWindowFilter) => {
     resetFilters();
     setFilters({ drinkingWindow: filter });
+    navigate('/');
+  };
+
+  const handleDrillGrape = (grape: string, primaryOnly: boolean) => {
+    resetFilters();
+    setFilters({ grape, grapePrimaryOnly: primaryOnly });
     navigate('/');
   };
 
@@ -174,6 +184,11 @@ export default function StatsPage() {
           regionData={stats.regions}
           subRegionData={stats.subRegions}
           onSelectItem={handleDrillRegion}
+        />
+        <GrapeBarChart
+          primaryData={stats.primaryGrapes}
+          allData={stats.allGrapes}
+          onSelectGrape={handleDrillGrape}
         />
         <TrendChart monthlyData={stats.monthlyTrend} yearlyData={stats.yearlyTrend} />
         <PriceDistChart data={stats.priceDist} />

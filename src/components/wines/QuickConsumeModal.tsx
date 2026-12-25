@@ -106,6 +106,36 @@ export function QuickConsumeModal({
     [db],
   );
 
+  // 과거 소비/선물 이력에서 자주 쓴 모임/장소 & 동반자 Top 5 동적 추천
+  const { occasionChips, companionChips } = useMemo(() => {
+    const occCounts = new Map<string, number>();
+    const compCounts = new Map<string, number>();
+    if (db) {
+      for (const t of db.tastings) {
+        const occ = t.occasion?.trim();
+        if (occ) occCounts.set(occ, (occCounts.get(occ) ?? 0) + 1);
+        const comp = t.companions?.trim();
+        if (comp) compCounts.set(comp, (compCounts.get(comp) ?? 0) + 1);
+      }
+    }
+    const topOcc = [...occCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
+      .map(([k]) => k)
+      .slice(0, 5);
+    const mergedOcc = [...topOcc];
+    for (const preset of QUICK_OCCASIONS) {
+      if (mergedOcc.length >= 5) break;
+      if (!mergedOcc.includes(preset)) mergedOcc.push(preset);
+    }
+
+    const topComp = [...compCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'ko'))
+      .map(([k]) => k)
+      .slice(0, 5);
+
+    return { occasionChips: mergedOcc, companionChips: topComp };
+  }, [db]);
+
   if (!open || !wine || fifoBottles.length === 0) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -241,7 +271,7 @@ export function QuickConsumeModal({
             className="w-full rounded-xl border border-subtle bg-elevated px-3.5 py-2.5 text-sm text-primary focus:border-forest focus:outline-none"
           />
           <div className="flex flex-wrap gap-1.5 pt-0.5">
-            {QUICK_OCCASIONS.map((chip) => (
+            {occasionChips.map((chip) => (
               <button
                 key={chip}
                 type="button"
@@ -252,6 +282,12 @@ export function QuickConsumeModal({
               </button>
             ))}
           </div>
+        </div>
+
+        {/* 평점 (5.0 만점 — 아코디언 밖 상시 노출로 1탭 별점 입력) */}
+        <div className="space-y-1.5">
+          <span className="block text-xs font-bold text-secondary">평점 (5.0 만점 · 선택)</span>
+          <StarRatingInput value={rating} onChange={setRating} />
         </div>
 
         {/* 간단 메모 */}
@@ -269,25 +305,20 @@ export function QuickConsumeModal({
           />
         </div>
 
-        {/* Phase 2-2: 상세 시음 기록 (접이식 아코디언으로 초고속 UX 유지) */}
+        {/* Phase 2-2: 상세 시음 기록 (접이식 아코디언) */}
         <div className="rounded-xl border border-subtle bg-elevated/50">
           <button
             type="button"
             onClick={() => setShowTastingDetails((v) => !v)}
             className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-bold text-secondary hover:text-primary"
           >
-            <span>상세 시음 기록 (별점 · 동반자 · 시음노트 · 사진)</span>
+            <span>상세 시음 기록 (동반자 · 시음노트 · 사진)</span>
             {showTastingDetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
 
           {showTastingDetails && (
             <div className="space-y-3 border-t border-subtle px-3.5 py-3">
-              <div className="space-y-1">
-                <span className="block text-xs font-semibold text-secondary">평점 (5.0 만점)</span>
-                <StarRatingInput value={rating} onChange={setRating} />
-              </div>
-
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-secondary" htmlFor="consume-companions">
                   함께한 사람 (동반자)
                 </label>
@@ -299,6 +330,20 @@ export function QuickConsumeModal({
                   placeholder="예: 가족, 대학 동기들"
                   className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary focus:border-forest focus:outline-none"
                 />
+                {companionChips.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {companionChips.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setCompanions(chip)}
+                        className="rounded-full border border-subtle bg-surface px-2.5 py-0.5 text-[11px] font-medium text-secondary hover:border-forest hover:text-forest"
+                      >
+                        {chip}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1">

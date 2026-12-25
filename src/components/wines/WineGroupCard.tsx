@@ -1,5 +1,5 @@
 import { MapPin, Wine } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WINE_COLOR_LABELS, type BottleInstance, type WineMaster } from '@/types/schema';
 import { calculateWineGroupPrice } from '@/services/analytics/statsCalculator';
 import {
@@ -32,6 +32,8 @@ export interface WineGroupItem {
 interface WineGroupCardProps {
   group: WineGroupItem;
   compact?: boolean;
+  isSwipeOpen?: boolean;
+  onSwipeOpenChange?: (wineId: string | null) => void;
   onOpenDetail: (wineId: string) => void;
   onQuickConsume: (group: WineGroupItem) => void;
 }
@@ -42,6 +44,8 @@ const SWIPE_SNAP_THRESHOLD = 36;
 export function WineGroupCard({
   group,
   compact = false,
+  isSwipeOpen,
+  onSwipeOpenChange,
   onOpenDetail,
   onQuickConsume,
 }: WineGroupCardProps) {
@@ -66,6 +70,13 @@ export function WineGroupCard({
   const touchAxisRef = useRef<'none' | 'horizontal' | 'vertical'>('none');
   const suppressNextClickRef = useRef(false);
 
+  // 다른 카드 스와이프 또는 목록 스크롤 시 열려있던 카드 자동 닫힘
+  useEffect(() => {
+    if (isSwipeOpen === false && swipeX !== 0) {
+      setSwipeX(0);
+    }
+  }, [isSwipeOpen, swipeX]);
+
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (count <= 0 || e.touches.length !== 1) return;
     const t = e.touches[0];
@@ -87,6 +98,9 @@ export function WineGroupCard({
       if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
         touchAxisRef.current = 'horizontal';
         setIsDragging(true);
+        if (dx < 0) {
+          onSwipeOpenChange?.(wine.id);
+        }
       } else {
         return;
       }
@@ -107,7 +121,11 @@ export function WineGroupCard({
 
     if (wasHorizontal) {
       suppressNextClickRef.current = true;
-      setSwipeX((prev) => (prev <= -SWIPE_SNAP_THRESHOLD ? -SWIPE_ACTION_WIDTH : 0));
+      setSwipeX((prev) => {
+        const opened = prev <= -SWIPE_SNAP_THRESHOLD;
+        onSwipeOpenChange?.(opened ? wine.id : null);
+        return opened ? -SWIPE_ACTION_WIDTH : 0;
+      });
     }
   };
 
@@ -118,6 +136,7 @@ export function WineGroupCard({
     }
     if (swipeX !== 0) {
       setSwipeX(0);
+      onSwipeOpenChange?.(null);
       return;
     }
     onOpenDetail(wine.id);
@@ -241,6 +260,7 @@ export function WineGroupCard({
             onClick={(e) => {
               e.stopPropagation();
               setSwipeX(0);
+              onSwipeOpenChange?.(null);
               onQuickConsume(group);
             }}
             className="flex w-full flex-col items-center justify-center gap-1 bg-burgundy text-white transition-opacity active:opacity-85"

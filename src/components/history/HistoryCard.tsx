@@ -14,9 +14,16 @@ interface HistoryCardProps {
   bottle: BottleInstance;
   wine: WineMaster;
   locations: CellarLocation[];
+  onOpenWineDetail?: (wineId: string) => void;
 }
 
-export function HistoryCard({ tasting, bottle, wine, locations }: HistoryCardProps) {
+export function HistoryCard({
+  tasting,
+  bottle,
+  wine,
+  locations,
+  onOpenWineDetail,
+}: HistoryCardProps) {
   const restoreBottleToStock = useWineStore((s) => s.restoreBottleToStock);
   const updateTastingRecord = useWineStore((s) => s.updateTastingRecord);
   const uploadTastingPhoto = useWineStore((s) => s.uploadTastingPhoto);
@@ -172,7 +179,20 @@ export function HistoryCard({ tasting, bottle, wine, locations }: HistoryCardPro
             <StarRatingBadge rating={tasting.rating} />
           </div>
 
-          <h3 className="text-sm font-bold text-primary">{wine.name}</h3>
+          {onOpenWineDetail ? (
+            <h3 className="text-sm font-bold text-primary">
+              <button
+                type="button"
+                onClick={() => onOpenWineDetail(wine.id)}
+                className="text-left transition-colors hover:text-forest hover:underline underline-offset-2"
+                title="와인 상세 보기"
+              >
+                {wine.name}
+              </button>
+            </h3>
+          ) : (
+            <h3 className="text-sm font-bold text-primary">{wine.name}</h3>
+          )}
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-secondary">
             <span>{formatWineOrigin(wine)}</span>

@@ -2,23 +2,27 @@ import { Check, MapPin, Wine } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type { BottleInstance, CellarLocation, WineMaster } from '@/types/schema';
 import { formatWineOrigin } from '@/services/domain/wineHelpers';
+import { foldLatinAccents, matchesGrapeQuery } from '@/services/domain/grapeDictionary';
 import { useWineStore } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { PriceText } from '@/components/common/PriceText';
 import { WineColorBadge } from '@/components/common/WineColorBadge';
 import { QuickConsumeModal } from '@/components/wines/QuickConsumeModal';
+import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
 import { CapacityStepper } from './AddLocationSheet';
 import { MoveBottlePicker } from './MoveBottlePicker';
 
 interface ShelfDetailDrawerProps {
   location: CellarLocation | null;
   unassignedMode?: boolean;
+  highlightQuery?: string;
   onClose: () => void;
 }
 
 export function ShelfDetailDrawer({
   location,
   unassignedMode = false,
+  highlightQuery = '',
   onClose,
 }: ShelfDetailDrawerProps) {
   const db = useWineStore((s) => s.db);
@@ -26,6 +30,7 @@ export function ShelfDetailDrawer({
 
   const [capacityDraft, setCapacityDraft] = useState(1);
   const [savingCapacity, setSavingCapacity] = useState(false);
+  const [detailWineId, setDetailWineId] = useState<string | null>(null);
 
   const [consumeTarget, setConsumeTarget] = useState<{
     wine: WineMaster;
@@ -119,61 +124,82 @@ export function ShelfDetailDrawer({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {items.map(({ bottle, wine }) => (
-                <div
-                  key={bottle.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-subtle bg-elevated/45 p-3"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-start gap-1.5">
-                      <span className="mt-0.5 shrink-0">
-                        <WineColorBadge color={wine.color} />
-                      </span>
-                      <span className="mt-0.5 shrink-0 font-serif text-xs font-bold tabular-nums text-gold">
-                        {wine.vintage}
-                      </span>
-                      <span className="min-w-0 flex-1 line-clamp-2 break-words text-sm font-bold leading-snug text-primary">
-                        {wine.name}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-secondary">
-                      <span>{formatWineOrigin(wine)}</span>
-                      <span>·</span>
-                      <span className="tabular-nums">{bottle.purchaseDate ?? '구입일 미상'}</span>
-                      <span>·</span>
-                      <PriceText value={bottle.purchasePrice} className="font-semibold text-primary" />
-                    </div>
-                  </div>
+              {items.map(({ bottle, wine }) => {
+                const q = highlightQuery.trim().toLowerCase();
+                const isSearchMatch =
+                  Boolean(q) &&
+                  (matchesGrapeQuery(wine.grapes, q) ||
+                    foldLatinAccents(
+                      `${wine.name} ${wine.producer ?? ''} ${wine.country} ${wine.region} ${wine.subRegion ?? ''} ${wine.vintage} ${bottle.purchaseSource} ${bottle.memo ?? ''}`,
+                    ).includes(foldLatinAccents(q)));
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                return (
+                  <div
+                    key={bottle.id}
+                    className={`flex items-start justify-between gap-3 rounded-xl border p-3 ${
+                      isSearchMatch
+                        ? 'border-gold/70 bg-gold/[0.1]'
+                        : 'border-subtle bg-elevated/45'
+                    }`}
+                  >
                     <button
                       type="button"
-                      onClick={() => setConsumeTarget({ wine, bottle })}
-                      className="inline-flex items-center gap-1 rounded-lg bg-burgundy/[0.12] px-2.5 py-1.5 text-xs font-bold text-burgundy hover:bg-burgundy hover:text-white"
+                      onClick={() => setDetailWineId(wine.id)}
+                      title="와인 상세 보기"
+                      className="group min-w-0 flex-1 space-y-1 text-left"
                     >
-                      <Wine className="h-3.5 w-3.5" />
-                      <span>소비</span>
+                      <div className="flex items-start gap-1.5">
+                        <span className="mt-0.5 shrink-0">
+                          <WineColorBadge color={wine.color} />
+                        </span>
+                        <span className="mt-0.5 shrink-0 font-serif text-xs font-bold tabular-nums text-gold">
+                          {wine.vintage}
+                        </span>
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words text-sm font-bold leading-snug text-primary transition-colors group-hover:text-forest">
+                          {wine.name}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-secondary">
+                        <span>{formatWineOrigin(wine)}</span>
+                        <span>·</span>
+                        <span className="tabular-nums">{bottle.purchaseDate ?? '구입일 미상'}</span>
+                        <span>·</span>
+                        <PriceText value={bottle.purchasePrice} className="font-semibold text-primary" />
+                      </div>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setMoveTarget({
-                          bottle,
-                          wineLabel: `${wine.name} (${wine.vintage})`,
-                        })
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary hover:border-forest hover:text-forest"
-                    >
-                      <MapPin className="h-3.5 w-3.5" />
-                      <span>이동</span>
-                    </button>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConsumeTarget({ wine, bottle })}
+                        className="inline-flex items-center gap-1 rounded-lg bg-burgundy/[0.12] px-2.5 py-1.5 text-xs font-bold text-burgundy hover:bg-burgundy hover:text-white"
+                      >
+                        <Wine className="h-3.5 w-3.5" />
+                        <span>소비</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMoveTarget({
+                            bottle,
+                            wineLabel: `${wine.name} (${wine.vintage})`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-semibold text-secondary hover:border-forest hover:text-forest"
+                      >
+                        <MapPin className="h-3.5 w-3.5" />
+                        <span>이동</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </BottomSheet>
+
+      <WineDetailSheet wineId={detailWineId} onClose={() => setDetailWineId(null)} />
 
       <QuickConsumeModal
         open={Boolean(consumeTarget)}
@@ -186,6 +212,17 @@ export function ShelfDetailDrawer({
       <MoveBottlePicker
         open={Boolean(moveTarget)}
         bottleId={moveTarget?.bottle.id ?? null}
+        siblingBottleIds={
+          moveTarget
+            ? items
+                .filter(
+                  (i) =>
+                    i.wine.id === moveTarget.bottle.wineId &&
+                    i.bottle.locationId === moveTarget.bottle.locationId,
+                )
+                .map((i) => i.bottle.id)
+            : undefined
+        }
         currentLocationId={moveTarget?.bottle.locationId ?? null}
         wineLabel={moveTarget?.wineLabel}
         onClose={() => setMoveTarget(null)}

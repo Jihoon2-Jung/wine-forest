@@ -40,6 +40,13 @@ export interface RegionRankItem {
   value: number;
 }
 
+export interface GrapeRankItem {
+  grape: string;
+  label: string;
+  count: number;
+  value: number;
+}
+
 export interface TrendPoint {
   period: string; // 'YYYY-MM' or 'YYYY'
   label: string;
@@ -214,6 +221,51 @@ export function calculateRegionTop10(
         count: 1,
         value: bottle.purchasePrice,
       });
+    }
+  }
+
+  return [...agg.values()]
+    .sort((a, b) => b.count - a.count || b.value - a.value || a.label.localeCompare(b.label, 'ko'))
+    .slice(0, limit);
+}
+
+/**
+ * 보유 와인(IN_STOCK) 품종별 Top N 집계
+ * - mode='primary': 주품종(grapes[0]) 기준
+ * - mode='all': 블렌딩 포함 전체 품종 기준 (병당 동일 품종 중복 제외)
+ */
+export function calculateGrapeTop10(
+  db: WineDatabase,
+  mode: 'primary' | 'all' = 'primary',
+  limit = 10,
+): GrapeRankItem[] {
+  const wineMap = new Map<string, WineMaster>(db.wines.map((w) => [w.id, w]));
+  const agg = new Map<string, GrapeRankItem>();
+
+  for (const bottle of db.bottles) {
+    if (bottle.status !== 'IN_STOCK') continue;
+    const wine = wineMap.get(bottle.wineId);
+    if (!wine || !wine.grapes || wine.grapes.length === 0) continue;
+
+    const targetGrapes =
+      mode === 'primary'
+        ? [wine.grapes[0]]
+        : [...new Set(wine.grapes.map((g) => g.trim()).filter(Boolean))];
+
+    for (const grape of targetGrapes) {
+      if (!grape) continue;
+      const existing = agg.get(grape);
+      if (existing) {
+        existing.count += 1;
+        existing.value += bottle.purchasePrice;
+      } else {
+        agg.set(grape, {
+          grape,
+          label: grape,
+          count: 1,
+          value: bottle.purchasePrice,
+        });
+      }
     }
   }
 
