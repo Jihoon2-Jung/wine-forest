@@ -1407,6 +1407,126 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
     expect(screen.getByText('총 1병 기록됨')).toBeInTheDocument();
     expect(screen.getByText('이력 미평가 와인')).toBeInTheDocument();
   });
+
+  it('sorts HistoryPage by price_desc and price_asc with 0-price records last, date tie-breaking, UNRATED compatibility, and privacy mode allowed', () => {
+    const demoDb = createDemoDatabase();
+    const now = '2026-12-28T00:00:00Z';
+    const makeWine = (id: string, name: string): WineMaster => ({
+      id,
+      name,
+      country: '프랑스',
+      region: '부르고뉴',
+      color: 'R',
+      vintage: '2020',
+      bottleSizeMl: 750,
+      labelImageFileId: null,
+      drinkingWindowStart: null,
+      drinkingWindowEnd: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const makeBottle = (id: string, wineId: string, purchasePrice: number): BottleInstance => ({
+      id,
+      wineId,
+      status: 'CONSUMED',
+      locationId: null,
+      purchaseDate: '2026-01-01',
+      purchaseSource: '테스트샵',
+      purchasePrice,
+      includeInTrackingSince: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    demoDb.wines = [
+      makeWine('wp-1', '고가 와인 20만'),
+      makeWine('wp-2', '동가 구형 8만'),
+      makeWine('wp-3', '동가 최신 8만'),
+      makeWine('wp-4', '저가 와인 3만'),
+      makeWine('wp-5', '미입력 0원 구형'),
+      makeWine('wp-6', '미입력 0원 최신'),
+    ];
+    demoDb.bottles = [
+      makeBottle('bp-1', 'wp-1', 200000),
+      makeBottle('bp-2', 'wp-2', 80000),
+      makeBottle('bp-3', 'wp-3', 80000),
+      makeBottle('bp-4', 'wp-4', 30000),
+      makeBottle('bp-5', 'wp-5', 0),
+      makeBottle('bp-6', 'wp-6', 0),
+    ];
+    demoDb.tastings = [
+      { id: 'tp-1', bottleId: 'bp-1', type: 'CONSUMED', eventDate: '2026-01-10', rating: 4.5, createdAt: now },
+      { id: 'tp-2', bottleId: 'bp-2', type: 'CONSUMED', eventDate: '2026-02-01', rating: null, createdAt: now },
+      { id: 'tp-3', bottleId: 'bp-3', type: 'CONSUMED', eventDate: '2026-05-01', rating: 4.0, createdAt: now },
+      { id: 'tp-4', bottleId: 'bp-4', type: 'CONSUMED', eventDate: '2026-04-01', rating: null, createdAt: now },
+      { id: 'tp-5', bottleId: 'bp-5', type: 'CONSUMED', eventDate: '2026-03-01', rating: null, createdAt: now },
+      { id: 'tp-6', bottleId: 'bp-6', type: 'CONSUMED', eventDate: '2026-06-01', rating: 3.5, createdAt: now },
+    ];
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test', isPrivacyMode: false });
+
+    const getOrderedTitles = () =>
+      screen
+        .getAllByTitle('와인 상세 보기')
+        .map((el) => el.textContent?.trim());
+
+    render(<HistoryPage />);
+    const sortSelect = screen.getByLabelText('이력 정렬') as HTMLSelectElement;
+    const ratingSelect = screen.getByLabelText('평점 필터') as HTMLSelectElement;
+
+    // 가격 높은순: 20만 → 동가(최신 8만 → 구형 8만) → 3만 → 0원(최신 → 구형), 총 6병 유지
+    fireEvent.change(sortSelect, { target: { value: 'price_desc' } });
+    expect(screen.getByText('총 6병 기록됨')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /가격 높은순/ })).toBeInTheDocument();
+    expect(getOrderedTitles()).toEqual([
+      '고가 와인 20만',
+      '동가 최신 8만',
+      '동가 구형 8만',
+      '저가 와인 3만',
+      '미입력 0원 최신',
+      '미입력 0원 구형',
+    ]);
+
+    // 가격 낮은순: 3만 → 동가(최신 8만 → 구형 8만) → 20만 → 0원(최신 → 구형)
+    fireEvent.change(sortSelect, { target: { value: 'price_asc' } });
+    expect(screen.getByText('총 6병 기록됨')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /가격 낮은순/ })).toBeInTheDocument();
+    expect(getOrderedTitles()).toEqual([
+      '저가 와인 3만',
+      '동가 최신 8만',
+      '동가 구형 8만',
+      '고가 와인 20만',
+      '미입력 0원 최신',
+      '미입력 0원 구형',
+    ]);
+
+    // 별점 없음 필터와 가격순 조합 가능 (정렬 유지)
+    fireEvent.change(ratingSelect, { target: { value: 'UNRATED' } });
+    expect(sortSelect.value).toBe('price_asc');
+    expect(screen.getByText('총 3병 기록됨')).toBeInTheDocument();
+    expect(getOrderedTitles()).toEqual([
+      '저가 와인 3만',
+      '동가 구형 8만',
+      '미입력 0원 구형',
+    ]);
+
+    // 프라이버시 모드 ON에서도 가격순 정렬 허용, 금액은 마스킹
+    act(() => {
+      useWineStore.setState({ isPrivacyMode: true });
+    });
+    expect(sortSelect.value).toBe('price_asc');
+    expect(screen.getAllByLabelText('금액 숨김')).toHaveLength(3);
+    expect(getOrderedTitles()).toEqual([
+      '저가 와인 3만',
+      '동가 구형 8만',
+      '미입력 0원 구형',
+    ]);
+
+    // 초기화 버튼 클릭 시 최신순으로 복귀
+    fireEvent.click(screen.getByRole('button', { name: '초기화' }));
+    expect(sortSelect.value).toBe('date_desc');
+    expect(ratingSelect.value).toBe('ALL');
+    expect(screen.getByText('총 6병 기록됨')).toBeInTheDocument();
+  });
 });
 
 describe('Inventory Mobile UI Overhaul — Bottom Sheet Filter, Badge-Diet Card, & 5-Tab Nav', () => {

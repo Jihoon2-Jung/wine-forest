@@ -17,6 +17,17 @@ interface EnrichedHistoryItem {
   wine: WineMaster;
 }
 
+type HistorySortBy = 'date_desc' | 'rating_desc' | 'price_desc' | 'price_asc';
+
+const HISTORY_SORT_GROUP_META: Record<
+  Exclude<HistorySortBy, 'date_desc'>,
+  { monthKey: string; label: string }
+> = {
+  rating_desc: { monthKey: 'BY_RATING', label: '평점 높은순' },
+  price_desc: { monthKey: 'BY_PRICE_DESC', label: '가격 높은순' },
+  price_asc: { monthKey: 'BY_PRICE_ASC', label: '가격 낮은순' },
+};
+
 const PAGE_SIZE = 50;
 
 export function HistoryPage() {
@@ -25,7 +36,7 @@ export function HistoryPage() {
   const [yearFilter, setYearFilter] = useState<string>('ALL');
   const [ratingFilter, setRatingFilter] = useState<RatingFilterKey>('ALL');
   const [noteFilter, setNoteFilter] = useState<'ALL' | 'NO_NOTE' | 'HAS_NOTE'>('ALL');
-  const [sortBy, setSortBy] = useState<'date_desc' | 'rating_desc'>('date_desc');
+  const [sortBy, setSortBy] = useState<HistorySortBy>('date_desc');
   const [query, setQuery] = useState('');
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [selectedWineId, setSelectedWineId] = useState<string | null>(null);
@@ -55,7 +66,7 @@ export function HistoryPage() {
     }
   };
 
-  const handleSortByChange = (next: 'date_desc' | 'rating_desc') => {
+  const handleSortByChange = (next: HistorySortBy) => {
     setSortBy(next);
     if (next === 'rating_desc' && ratingFilter === 'UNRATED') {
       setRatingFilter('ALL');
@@ -134,6 +145,14 @@ export function HistoryPage() {
         const ra = a.tasting.rating ?? -1;
         const rb = b.tasting.rating ?? -1;
         if (ra !== rb) return rb - ra;
+      } else if (sortBy === 'price_desc' || sortBy === 'price_asc') {
+        const pa = a.bottle.purchasePrice;
+        const pb = b.bottle.purchasePrice;
+        const aHasPrice = pa > 0;
+        const bHasPrice = pb > 0;
+        // 가격 미입력/증정품(0원)은 정렬 방향과 무관하게 제외하지 않고 맨 뒤에 배치
+        if (aHasPrice !== bHasPrice) return aHasPrice ? -1 : 1;
+        if (pa !== pb) return sortBy === 'price_desc' ? pb - pa : pa - pb;
       }
       const da = a.tasting.eventDate ?? '0000-00-00';
       const dbDate = b.tasting.eventDate ?? '0000-00-00';
@@ -143,16 +162,17 @@ export function HistoryPage() {
 
     const sliced = filtered.slice(0, visibleLimit);
 
-    // 평점순 정렬 시 단일 랭킹 그룹, 날짜순 정렬 시 월별 그룹('날짜 미상' 최하단)
-    if (sortBy === 'rating_desc') {
+    // 평점순·가격순 정렬 시 단일 랭킹 그룹, 날짜순 정렬 시 월별 그룹('날짜 미상' 최하단)
+    if (sortBy !== 'date_desc') {
+      const { monthKey, label } = HISTORY_SORT_GROUP_META[sortBy];
       return {
         years: [...yearSet].sort((a, b) => b.localeCompare(a)),
         groupedTimeline:
           sliced.length > 0
             ? [
                 {
-                  monthKey: 'BY_RATING',
-                  label: '평점 높은순',
+                  monthKey,
+                  label,
                   items: sliced,
                   totalInGroup: filtered.length,
                 },
@@ -319,11 +339,13 @@ export function HistoryPage() {
           <select
             aria-label="이력 정렬"
             value={sortBy}
-            onChange={(e) => handleSortByChange(e.target.value as 'date_desc' | 'rating_desc')}
+            onChange={(e) => handleSortByChange(e.target.value as HistorySortBy)}
             className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
           >
             <option value="date_desc">최신순</option>
             <option value="rating_desc">평점 높은순</option>
+            <option value="price_desc">가격 높은순</option>
+            <option value="price_asc">가격 낮은순</option>
           </select>
 
           {hasActiveFilter && (
