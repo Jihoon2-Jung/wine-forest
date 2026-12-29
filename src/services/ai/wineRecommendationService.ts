@@ -1,11 +1,14 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { WINE_COLORS, type WineColor } from '@/types/schema';
 import { normalizeGrapeList, parseGrapesTextInput } from '@/services/domain/grapeDictionary';
+import { compressImageFile } from '@/services/media/imageProcessor';
 import {
   DEFAULT_GEMINI_MODEL,
   hasGeminiConfigured,
   hasImageSearchConfigured,
+  isPremiumGeminiModel,
   type AiRecommendationConfig,
+  type CachedGeminiModelOption,
 } from './aiConfig';
 
 export interface WineRecommendationRequest {
@@ -30,6 +33,13 @@ export interface WineAiRecommendation {
   producer?: string;
   grapes?: string[];
   sources: Array<{ title: string; uri: string }>;
+}
+
+export interface WineLabelOcrResult extends WineAiRecommendation {
+  name: string;
+  vintage?: string;
+  bottleSizeMl?: number;
+  confidence: 'high' | 'medium' | 'low';
 }
 
 export interface WineImageCandidate {
@@ -162,7 +172,7 @@ function parseValidYear(value: unknown): number | null {
   return null;
 }
 
-function parseCleanText(value: unknown, maxLen = 80): string | undefined {
+export function parseCleanText(value: unknown, maxLen = 80): string | undefined {
   if (typeof value !== 'string') return undefined;
   const cleaned = value.trim().replace(/\s+/g, ' ');
   if (!cleaned || cleaned.toLowerCase() === 'null' || cleaned.toLowerCase() === 'none') {
@@ -219,7 +229,7 @@ function extractGoogleErrorMessage(bodyText: string): string | null {
   }
 }
 
-function mapGeminiHttpError(status: number, bodyText: string, model: string): Error {
+export function mapGeminiHttpError(status: number, bodyText: string, model: string): Error {
   const detail = extractGoogleErrorMessage(bodyText);
   const suffix = detail ? ` (${detail})` : '';
 
@@ -230,7 +240,7 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): Er
   }
   if (status === 404) {
     return new Error(
-      `선택한 모델(${model})을 찾을 수 없습니다. 설정에서 다른 Gemini 모델(예: gemini-flash-latest)로 변경해 보세요.${suffix}`,
+      `선택한 모델(${model})을 찾을 수 없습니다. 설정에서 다른 Gemini 모델(예: gemini-helium 또는 gemini-flash-latest)로 변경해 보세요.${suffix}`,
     );
   }
   if (status === 429) {
@@ -246,17 +256,21 @@ function mapGeminiHttpError(status: number, bodyText: string, model: string): Er
   return new Error(`Gemini API 요청 실패 (HTTP ${status})${suffix}`);
 }
 
-function buildGeminiGenerationConfig(
+export function buildGeminiGenerationConfig(
   model: string,
-  options?: { temperature?: number; includeThinkingOverride?: boolean },
+  options?: {
+    temperature?: number;
+    includeThinkingOverride?: boolean;
+    thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
+  },
 ): Record<string, unknown> {
   const cfg: Record<string, unknown> = {};
   if (options?.temperature !== undefined) {
     cfg.temperature = options.temperature;
   }
   if (options?.includeThinkingOverride !== false) {
-    if (/^gemini-3/i.test(model)) {
-      cfg.thinkingConfig = { thinkingLevel: 'LOW' };
+    if (/^gemini-(helium|4-|3)/i.test(model)) {
+      cfg.thinkingConfig = { thinkingLevel: options?.thinkingLevel ?? 'LOW' };
     } else if (/^gemini-2\.5/i.test(model)) {
       cfg.thinkingConfig = { thinkingBudget: 0 };
     }
@@ -264,7 +278,7 @@ function buildGeminiGenerationConfig(
   return cfg;
 }
 
-interface GeminiHttpResponse {
+export interface GeminiHttpResponse {
   status: number;
   data: unknown;
   rawText: string;
@@ -295,7 +309,7 @@ function buildNativeTimeoutOptions(
   };
 }
 
-async function requestGeminiJson(params: {
+export async function requestGeminiJson(params: {
   method: 'GET' | 'POST';
   url: string;
   apiKey: string;
@@ -437,7 +451,7 @@ function withTimeoutSignal(externalSignal?: AbortSignal, timeoutMs = 15_000): {
 }
 
 /**
- * Google Gemini API (기본 gemini-3.8-flash + Google Search Grounding)로
+ * Google Gemini API (기본 gemini-helium + Google Search Grounding)로
  * 시음 적기 및 국가·지역·세부지역·색상·생산자 추천
  */
 export async function recommendWineWithGemini(
@@ -552,6 +566,377 @@ export async function recommendWineWithGemini(
     (start && end ? `Google 검색 기반 추천 (${start}~${end})` : 'Google 검색 기반 와인 정보 추천');
 
   return {
+    drinkingWindowStart: start,
+    drinkingWindowEnd: end,
+    reason,
+    country,
+    region,
+    subRegion: subRegion && subRegion !== region && subRegion !== country ? subRegion : undefined,
+    color,
+    producer,
+    grapes,
+    sources,
+  };
+}
+
+const EXCLUDED_MODEL_SUBSTRING_RE =
+  /(embedding|tts|image|nano-banana|live|transcribe|robotics|decision|omni|computer-use|deep-research|antigravity|aqa|vision|learnlm|-exp\b|experimental|-\d{3}$)/i;
+const DEPRECATED_MODEL_ID_RE =
+  /^(gemini-(1\.0|1\.5|2\.0|2\.5)\b|gemini-4-argon\b|gemini-pro$)/i;
+
+const MODEL_PRIORITY_ORDER: readonly string[] = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-latest',
+  'gemini-4-neon',
+  'gemini-3.1-pro-preview',
+  'gemini-4-carbon',
+];
+
+interface RawGeminiModelEntry {
+  name?: unknown;
+  baseModelId?: unknown;
+  displayName?: unknown;
+  description?: unknown;
+  supportedGenerationMethods?: unknown;
+}
+
+/**
+ * Gemini API /v1beta/models 응답에서 와인 추천·Vision OCR에 바로 사용 가능한
+ * 최신 멀티모달 텍스트 생성 모델만 선별하고 우선순위 순으로 정렬한다.
+ */
+export function filterAndSortGeminiModels(rawModels: RawGeminiModelEntry[]): CachedGeminiModelOption[] {
+  const seen = new Set<string>();
+  const collected: CachedGeminiModelOption[] = [];
+
+  for (const entry of rawModels) {
+    const rawName = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const id = rawName.replace(/^models\//i, '').trim();
+    if (!id || !/^gemini-/i.test(id)) continue;
+
+    const methods = Array.isArray(entry.supportedGenerationMethods)
+      ? entry.supportedGenerationMethods.filter((m): m is string => typeof m === 'string')
+      : [];
+    if (!methods.includes('generateContent')) continue;
+    if (EXCLUDED_MODEL_SUBSTRING_RE.test(id)) continue;
+    if (DEPRECATED_MODEL_ID_RE.test(id)) continue;
+
+    const dedupeKey = id.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const displayName =
+      typeof entry.displayName === 'string' && entry.displayName.trim()
+        ? entry.displayName.trim()
+        : id;
+    const description =
+      typeof entry.description === 'string' && entry.description.trim()
+        ? entry.description.trim().slice(0, 140)
+        : undefined;
+
+    collected.push({
+      id,
+      displayName,
+      description,
+      tier: isPremiumGeminiModel(id) ? 'premium' : 'standard',
+    });
+  }
+
+  return collected.sort((a, b) => {
+    if (a.tier !== b.tier) return a.tier === 'standard' ? -1 : 1;
+    const idxA = MODEL_PRIORITY_ORDER.indexOf(a.id.toLowerCase());
+    const idxB = MODEL_PRIORITY_ORDER.indexOf(b.id.toLowerCase());
+    if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+    if (idxA !== -1) return -1;
+    if (idxB !== -1) return 1;
+    return b.id.localeCompare(a.id, 'en', { numeric: true });
+  });
+}
+
+/**
+ * GET /v1beta/models 로 현재 API 키에서 사용 가능한 최신 Gemini 모델 목록을 실시간 조회한다 (토큰 소모 0).
+ */
+export async function fetchAvailableGeminiModels(
+  apiKey: string,
+  options?: { signal?: AbortSignal },
+): Promise<CachedGeminiModelOption[]> {
+  const cleanKey = apiKey.trim();
+  if (!cleanKey) {
+    throw new Error('모델 목록을 불러오려면 Gemini API 키를 먼저 입력해 주세요.');
+  }
+
+  const allEntries: RawGeminiModelEntry[] = [];
+  let pageToken: string | undefined;
+
+  for (let page = 0; page < 3; page += 1) {
+    const query = new URLSearchParams({ pageSize: '100' });
+    if (pageToken) query.set('pageToken', pageToken);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?${query.toString()}`;
+
+    const res = await requestGeminiJson({
+      method: 'GET',
+      url,
+      apiKey: cleanKey,
+      connectTimeoutMs: 8_000,
+      readTimeoutMs: 12_000,
+      signal: options?.signal,
+    });
+
+    if (res.status < 200 || res.status >= 300) {
+      throw mapGeminiHttpError(res.status, res.rawText, 'models');
+    }
+
+    const payload = (res.data ?? {}) as {
+      models?: RawGeminiModelEntry[];
+      nextPageToken?: unknown;
+    };
+    if (Array.isArray(payload.models)) {
+      allEntries.push(...payload.models);
+    }
+    const nextToken =
+      typeof payload.nextPageToken === 'string' && payload.nextPageToken.trim()
+        ? payload.nextPageToken.trim()
+        : undefined;
+    if (!nextToken) break;
+    pageToken = nextToken;
+  }
+
+  return filterAndSortGeminiModels(allEntries);
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof blob.arrayBuffer === 'function') {
+    const buf = await blob.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    const chunkSize = 0x2000;
+    const chunks: string[] = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      chunks.push(String.fromCharCode(...slice));
+    }
+    return btoa(chunks.join(''));
+  }
+
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = res.indexOf(',');
+      resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('이미지 인코딩에 실패했습니다.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function buildLabelVisionPrompt(): string {
+  return [
+    '당신은 전문 소믈리에이자 와인 라벨 OCR 전문가입니다.',
+    '첨부된 와인 보틀/라벨 사진에서 텍스트와 디자인을 정밀 판독하고, 필요하면 Google 검색으로 정확한 아펠라시옹·포도 품종·시음 적기(Wine Spectator / Robert Parker / CellarTracker 합의 수준)를 검증하세요.',
+    '',
+    '주의사항:',
+    '- 와인명(name)에는 빈티지 연도를 넣지 마세요. 라벨에 표기된 생산자+와인명(영문/불어 원명 또는 한국어 통용명)을 깔끔하게 표기하세요.',
+    '- 빈티지(vintage)는 라벨에서 확실히 읽히는 4자리 연도(예: "2019") 또는 샴페인/스파클링 등의 "NV"만 기입하고, 안 보이면 빈 문자열("")로 두세요.',
+    '- 용량(bottleSizeMl)은 확실하면 정수(예: 750, 375, 1500), 불확실하면 null로 두세요.',
+    '',
+    '반드시 아래 JSON 객체 1개만 응답하세요 (설명 문장이나 마크다운 없이 JSON만 출력):',
+    '{',
+    '  "name": "와인명 (빈티지 제외)",',
+    '  "vintage": "2019 | NV | 빈 문자열",',
+    '  "bottleSizeMl": 750,',
+    '  "color": "R | W | SP | SW | RO 중 하나 (레드=R, 화이트=W, 스파클링/샴페인=SP, 스위트/주정강화=SW, 로제=RO)",',
+    '  "country": "한국어 국가명 (예: 프랑스, 이탈리아, 미국, 독일, 스페인, 호주, 칠레)",',
+    '  "region": "한국어 대분류 지역명 (예: 부르고뉴, 보르도, 상파뉴, 론, 토스카나, 피에몬테, 나파, 소노마, 모젤, 리오하)",',
+    '  "subRegion": "한국어 세부지역/마을/밭 (해당 없으면 빈 문자열)",',
+    '  "producer": "생산자명 (확실하지 않으면 빈 문자열)",',
+    '  "grapes": ["한국어 표준 품종명 배열 (주품종 우선, 최대 5개, 불확실하면 빈 배열)"],',
+    '  "drinkingWindowStart": 2026,',
+    '  "drinkingWindowEnd": 2036,',
+    '  "reason": "라벨 판독 및 적기 추천 근거 (한국어 60자 이내)",',
+    '  "confidence": "high | medium | low"',
+    '}',
+  ].join('\n');
+}
+
+function parseVintageField(value: unknown): string | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1900 && value <= 2150) {
+    return String(value);
+  }
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.trim().toUpperCase();
+  if (/^\d{4}$/.test(cleaned)) {
+    const year = Number(cleaned);
+    return year >= 1900 && year <= 2150 ? cleaned : undefined;
+  }
+  if (cleaned === 'NV' || cleaned === 'N.V.' || cleaned === 'NON-VINTAGE') {
+    return 'NV';
+  }
+  return undefined;
+}
+
+function parseBottleSizeField(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 50 && value <= 18000) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const m = value.trim().match(/^(\d{2,5})\s*(?:ml)?$/i);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isInteger(n) && n >= 50 && n <= 18000) return n;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Gemini Vision + Google Search Grounding 1회 통합 호출로 와인 라벨 사진에서
+ * 와인명·빈티지·산지·품종·색상·용량·시음 적기를 자동 판독한다.
+ */
+export async function analyzeWineLabelWithGemini(
+  imageBlob: Blob,
+  config: AiRecommendationConfig,
+  options?: { signal?: AbortSignal },
+): Promise<WineLabelOcrResult> {
+  if (!hasGeminiConfigured(config)) {
+    throw new Error('Gemini API 키가 설정되어 있지 않습니다.');
+  }
+
+  // OCR 가독성 확보 + 페이로드 경량화를 위해 1024px(tasting 프리셋)로 전처리
+  const processed = await compressImageFile(imageBlob, 'tasting');
+  if (options?.signal?.aborted) {
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new Error('요청이 취소되었습니다.');
+  }
+
+  const base64Data = await blobToBase64(processed.blob);
+  const mimeType = processed.mimeType.startsWith('image/') ? processed.mimeType : 'image/jpeg';
+
+  const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const genConfig = buildGeminiGenerationConfig(model, { temperature: 0.1 });
+
+  const buildPayload = (includeThinkingOverride: boolean): Record<string, unknown> => ({
+    contents: [
+      {
+        parts: [
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: base64Data,
+            },
+          },
+          { text: buildLabelVisionPrompt() },
+        ],
+      },
+    ],
+    tools: [{ google_search: {} }],
+    generationConfig: buildGeminiGenerationConfig(model, {
+      temperature: 0.1,
+      includeThinkingOverride,
+    }),
+  });
+
+  let httpRes = await requestGeminiJson({
+    method: 'POST',
+    url: endpoint,
+    apiKey: config.geminiApiKey,
+    body: buildPayload(true),
+    connectTimeoutMs: 8_000,
+    readTimeoutMs: 30_000,
+    signal: options?.signal,
+  });
+
+  if (
+    httpRes.status === 400 &&
+    'thinkingConfig' in genConfig &&
+    /thinking/i.test(httpRes.rawText)
+  ) {
+    httpRes = await requestGeminiJson({
+      method: 'POST',
+      url: endpoint,
+      apiKey: config.geminiApiKey,
+      body: buildPayload(false),
+      connectTimeoutMs: 8_000,
+      readTimeoutMs: 30_000,
+      signal: options?.signal,
+    });
+  }
+
+  if (httpRes.status < 200 || httpRes.status >= 300) {
+    throw mapGeminiHttpError(httpRes.status, httpRes.rawText, model);
+  }
+
+  const data = (httpRes.data ?? {}) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+      groundingMetadata?: {
+        groundingChunks?: Array<{ web?: { title?: string; uri?: string } }>;
+      };
+    }>;
+  };
+
+  const candidate = data.candidates?.[0];
+  const rawText = (candidate?.content?.parts ?? [])
+    .map((p) => p.text ?? '')
+    .join('\n')
+    .trim();
+
+  const parsed = extractJsonObjectFromText(rawText);
+  if (!parsed) {
+    throw new Error('라벨 판독 응답 형식을 해석하지 못했습니다. 다시 시도해 주세요.');
+  }
+
+  const name = parseCleanText(parsed.name, 120);
+  if (!name) {
+    throw new Error('사진에서 와인명을 판독하지 못했습니다. 라벨 정면이 선명하게 보이도록 다시 촬영해 주세요.');
+  }
+
+  let start = parseValidYear(parsed.drinkingWindowStart);
+  let end = parseValidYear(parsed.drinkingWindowEnd);
+  if (start !== null && end !== null && start > end) {
+    start = null;
+    end = null;
+  }
+
+  const sources: Array<{ title: string; uri: string }> = [];
+  const seenUris = new Set<string>();
+  for (const chunk of candidate?.groundingMetadata?.groundingChunks ?? []) {
+    const uri = chunk.web?.uri;
+    if (isValidHttpUrl(uri) && !seenUris.has(uri)) {
+      seenUris.add(uri);
+      sources.push({
+        title: chunk.web?.title?.trim() || extractDomain(uri) || '참고 출처',
+        uri,
+      });
+      if (sources.length >= 3) break;
+    }
+  }
+
+  const vintage = parseVintageField(parsed.vintage);
+  const bottleSizeMl = parseBottleSizeField(parsed.bottleSizeMl);
+  const color = parseWineColor(parsed.color);
+  const country = parseCleanText(parsed.country, 40);
+  const region = parseCleanText(parsed.region, 40);
+  const subRegion = parseCleanText(parsed.subRegion, 50);
+  const producer = parseCleanText(parsed.producer, 80);
+  const grapes = parseGrapesField(parsed.grapes);
+  const rawConfidence = typeof parsed.confidence === 'string' ? parsed.confidence.trim().toLowerCase() : '';
+  const confidence: 'high' | 'medium' | 'low' =
+    rawConfidence === 'high' || rawConfidence === 'low' ? rawConfidence : 'medium';
+  const reason =
+    parseCleanText(parsed.reason, 120) ??
+    (start && end ? `라벨 OCR + 검색 기반 추천 (${start}~${end})` : '라벨 사진 자동 판독 완료');
+
+  return {
+    name,
+    vintage,
+    bottleSizeMl,
+    confidence,
     drinkingWindowStart: start,
     drinkingWindowEnd: end,
     reason,

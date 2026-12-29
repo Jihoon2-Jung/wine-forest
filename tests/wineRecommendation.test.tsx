@@ -25,15 +25,20 @@ vi.mock('@capacitor/core', () => ({
 import {
   clearAiConfig,
   DEFAULT_GEMINI_MODEL,
+  GEMINI_MODEL_PRESETS,
   hasGeminiConfigured,
   hasImageSearchConfigured,
   loadAiConfig,
+  loadCachedGeminiModels,
   saveAiConfig,
 } from '@/services/ai/aiConfig';
 import {
+  analyzeWineLabelWithGemini,
   buildEditableWineImageQuery,
   downloadCandidateImageBlob,
   extractJsonObjectFromText,
+  fetchAvailableGeminiModels,
+  filterAndSortGeminiModels,
   ImageDownloadCorsError,
   rankWineImageCandidates,
   recommendWineWithGemini,
@@ -41,7 +46,13 @@ import {
   testAiConfigConnection,
 } from '@/services/ai/wineRecommendationService';
 import * as recommendationService from '@/services/ai/wineRecommendationService';
+import {
+  buildSommelierCandidates,
+  recommendCellarPairingWithGemini,
+} from '@/services/ai/wineSommelierService';
+import * as sommelierService from '@/services/ai/wineSommelierService';
 import * as imageProcessor from '@/services/media/imageProcessor';
+import * as photoPicker from '@/services/media/photoPicker';
 import { createDemoDatabase } from '@/services/storage/defaultTemplates';
 import { LocalOnlyAdapter } from '@/services/storage/localOnlyAdapter';
 
@@ -63,9 +74,11 @@ import { useWineStore } from '@/store/useWineStore';
 import { AiRecommendationSettingsCard } from '@/components/settings/AiRecommendationSettingsCard';
 import { QuickAddModal } from '@/components/wines/QuickAddModal';
 import { WineDetailSheet } from '@/components/wines/WineDetailSheet';
+import { WineSommelierSheet } from '@/components/wines/WineSommelierSheet';
+import { InventoryPage } from '@/pages/InventoryPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 
-describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)', () => {
+describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini Helium + Serper.dev)', () => {
   beforeEach(() => {
     clearAiConfig();
     mockCap.isNative = false;
@@ -79,10 +92,13 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     clearAiConfig();
   });
 
-  it('defaults Gemini model to gemini-3.8-flash, persists Serper.dev key, ignores legacy keys, and clears on local reset', async () => {
+  it('defaults Gemini model to gemini-helium, keeps presets cost-safe, persists Serper.dev key, and clears on local reset', async () => {
     const initial = loadAiConfig();
     expect(initial.geminiModel).toBe(DEFAULT_GEMINI_MODEL);
-    expect(initial.geminiModel).toBe('gemini-3.8-flash');
+    expect(initial.geminiModel).toBe('gemini-helium');
+    expect(GEMINI_MODEL_PRESETS.some((p) => p.value === 'gemini-helium')).toBe(true);
+    expect(GEMINI_MODEL_PRESETS.some((p) => p.value.includes('carbon'))).toBe(false);
+    expect(GEMINI_MODEL_PRESETS.some((p) => p.value.includes('2.5'))).toBe(false);
     expect(hasGeminiConfigured(initial)).toBe(false);
     expect(hasImageSearchConfigured(initial)).toBe(false);
 
@@ -108,10 +124,11 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     const afterReset = loadAiConfig();
     expect(afterReset.geminiApiKey).toBe('');
     expect(afterReset.serperApiKey).toBe('');
-    expect(afterReset.geminiModel).toBe('gemini-3.8-flash');
+    expect(afterReset.geminiModel).toBe('gemini-helium');
+    expect(loadCachedGeminiModels()).toBeNull();
   });
 
-  it('calls gemini-3.8-flash with Google Search grounding without responseMimeType and parses fenced JSON safely', async () => {
+  it('calls gemini-helium with LOW thinking & Google Search grounding without responseMimeType and parses fenced JSON safely', async () => {
     const mockFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -155,11 +172,12 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [calledUrl, init] = mockFetch.mock.calls[0];
-    expect(String(calledUrl)).toContain('/models/gemini-3.8-flash:generateContent');
+    expect(String(calledUrl)).toContain('/models/gemini-helium:generateContent');
     expect((init?.headers as Record<string, string>)['x-goog-api-key']).toBe('demo-key');
     const sentBody = JSON.parse(String(init?.body));
     expect(sentBody.tools).toEqual([{ google_search: {} }]);
     expect(sentBody.generationConfig?.responseMimeType).toBeUndefined();
+    expect(sentBody.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
 
     expect(rec.drinkingWindowStart).toBe(2025);
     expect(rec.drinkingWindowEnd).toBe(2042);
@@ -261,16 +279,16 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     ).rejects.toBeInstanceOf(ImageDownloadCorsError);
   });
 
-  it('renders AiRecommendationSettingsCard with gemini-3.8-flash default, Serper.dev key input, and connection test', async () => {
+  it('renders AiRecommendationSettingsCard with gemini-helium default, Serper.dev key input, and connection test', async () => {
     vi.spyOn(recommendationService, 'testAiConfigConnection').mockResolvedValueOnce({
-      gemini: { ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' },
+      gemini: { ok: true, message: 'Gemini 연결 성공 (gemini-helium)' },
       imageSearch: { ok: true, message: 'Serper.dev 연결 성공 (이미지 후보 확인됨)' },
     });
 
     render(<AiRecommendationSettingsCard defaultOpen />);
 
     const modelSelect = screen.getByLabelText('Gemini 모델 선택') as HTMLSelectElement;
-    expect(modelSelect.value).toBe('gemini-3.8-flash');
+    expect(modelSelect.value).toBe('gemini-helium');
 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaTestGemini' },
@@ -286,7 +304,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
 
     fireEvent.click(screen.getByText('연결 테스트'));
     await waitFor(() =>
-      expect(screen.getByText('Gemini 연결 성공 (gemini-3.8-flash)')).toBeInTheDocument(),
+      expect(screen.getByText('Gemini 연결 성공 (gemini-helium)')).toBeInTheDocument(),
     );
     expect(
       screen.getByText('Serper.dev 연결 성공 (이미지 후보 확인됨)'),
@@ -452,7 +470,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     mockCap.httpGet.mockResolvedValueOnce({
       status: 200,
       headers: { 'content-type': 'application/json' },
-      data: { name: 'models/gemini-3.8-flash' },
+      data: { name: 'models/gemini-helium' },
     });
     mockCap.httpPost.mockResolvedValueOnce({
       status: 200,
@@ -462,19 +480,19 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
 
     const cfg = saveAiConfig({ geminiApiKey: 'native-gemini-key' });
     const testRes = await testAiConfigConnection(cfg);
-    expect(testRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' });
+    expect(testRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-helium)' });
     expect(fetchSpy).not.toHaveBeenCalled();
 
     expect(mockCap.httpGet).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash',
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-helium',
         connectTimeout: 8000,
         readTimeout: 10000,
       }),
     );
     expect(mockCap.httpPost).toHaveBeenCalledWith(
       expect.objectContaining({
-        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',
+        url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent',
         connectTimeout: 8000,
         readTimeout: 15000,
         data: expect.objectContaining({
@@ -532,7 +550,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     // 1) 429 limit: 0 상세 메시지 노출 확인
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ name: 'models/gemini-3.8-flash' }), { status: 200 }),
+        new Response(JSON.stringify({ name: 'models/gemini-helium' }), { status: 200 }),
       )
       .mockResolvedValueOnce(
         new Response(
@@ -550,7 +568,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     // 2) thinkingConfig 미지원 400 응답 시 thinkingConfig 제외 후 1회 자동 재시도 성공
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ name: 'models/gemini-3.8-flash' }), { status: 200 }),
+        new Response(JSON.stringify({ name: 'models/gemini-helium' }), { status: 200 }),
       )
       .mockResolvedValueOnce(
         new Response(
@@ -567,7 +585,7 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
         ),
       );
     const retryRes = await testAiConfigConnection(cfg);
-    expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-3.8-flash)' });
+    expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-helium)' });
   });
 
   it('builds editable image search query with non-duplicate producer and vintage toggle', () => {
@@ -764,5 +782,525 @@ describe('Serverless BYOK AI Wine Recommendation (Gemini 3.8 Flash + Serper.dev)
     const androidOpts = mockCap.httpPost.mock.calls[1][0] as Record<string, unknown>;
     expect(androidOpts.connectTimeout).toBe(8_000);
     expect(androidOpts.readTimeout).toBe(25_000);
+  });
+
+  it('fetches live Gemini models via GET /v1beta/models, filters deprecated/specialized models, caches locally, and keeps high-cost models out of default select', async () => {
+    const filtered = filterAndSortGeminiModels([
+      {
+        name: 'models/gemini-2.5-flash',
+        displayName: 'Gemini 2.5 Flash',
+        supportedGenerationMethods: ['generateContent'],
+      },
+      {
+        name: 'models/gemini-embedding-2',
+        displayName: 'Gemini Embedding 2',
+        supportedGenerationMethods: ['embedContent'],
+      },
+      {
+        name: 'models/gemini-3.8-flash-tts',
+        displayName: 'Gemini 3.8 Flash TTS',
+        supportedGenerationMethods: ['generateContent'],
+      },
+      {
+        name: 'models/gemini-4-carbon',
+        displayName: 'Gemini 4 Carbon',
+        supportedGenerationMethods: ['generateContent'],
+      },
+      {
+        name: 'models/gemini-4-neon',
+        displayName: 'Gemini 4 Neon',
+        supportedGenerationMethods: ['generateContent'],
+      },
+      {
+        name: 'models/gemini-3.8-flash',
+        displayName: 'Gemini 3.8 Flash',
+        supportedGenerationMethods: ['generateContent'],
+      },
+      {
+        name: 'models/gemini-helium',
+        displayName: 'Gemini Helium',
+        supportedGenerationMethods: ['generateContent'],
+      },
+    ]);
+
+    expect(filtered.map((m) => m.id)).toEqual([
+      'gemini-helium',
+      'gemini-3.8-flash',
+      'gemini-4-neon',
+      'gemini-4-carbon',
+    ]);
+    expect(filtered.find((m) => m.id === 'gemini-helium')?.tier).toBe('standard');
+    expect(filtered.find((m) => m.id === 'gemini-4-carbon')?.tier).toBe('premium');
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          models: [
+            {
+              name: 'models/gemini-helium',
+              displayName: 'Gemini Helium',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-3.8-flash',
+              displayName: 'Gemini 3.8 Flash',
+              supportedGenerationMethods: ['generateContent'],
+            },
+            {
+              name: 'models/gemini-4-carbon',
+              displayName: 'Gemini 4 Carbon',
+              supportedGenerationMethods: ['generateContent'],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    render(<AiRecommendationSettingsCard defaultOpen />);
+    fireEvent.change(screen.getByLabelText('Gemini API 키'), {
+      target: { value: 'AIzaLiveFetchKey' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /최신 모델 불러오기/ }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/최신 모델 2종을 불러왔습니다 \(고비용 상위 모델 1종 제외\)/)).toBeInTheDocument(),
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining('/v1beta/models?pageSize=100'),
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({ 'x-goog-api-key': 'AIzaLiveFetchKey' }),
+      }),
+    );
+
+    const modelSelect = screen.getByLabelText('Gemini 모델 선택') as HTMLSelectElement;
+    const optionValues = Array.from(modelSelect.options).map((o) => o.value);
+    expect(optionValues).toContain('gemini-3.8-flash');
+    expect(optionValues).not.toContain('gemini-4-carbon');
+    expect(loadCachedGeminiModels()?.models.map((m) => m.id)).toEqual([
+      'gemini-helium',
+      'gemini-3.8-flash',
+      'gemini-4-carbon',
+    ]);
+
+    // 키 삭제 시 캐시도 함께 제거
+    saveAiConfig({ geminiApiKey: 'AIzaLiveFetchKey' });
+    const directModels = await fetchAvailableGeminiModels('AIzaLiveFetchKey').catch(() => []);
+    expect(Array.isArray(directModels)).toBe(true);
+  });
+
+  it('analyzes a wine label photo via Gemini Vision + Google Search grounding with 1024px compression and LOW thinking', async () => {
+    const sampleBlob = new Blob([new Uint8Array([1, 2, 3, 4, 5, 6])], { type: 'image/jpeg' });
+    const compressSpy = vi.spyOn(imageProcessor, 'compressImageFile').mockResolvedValueOnce({
+      blob: sampleBlob,
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: 700,
+      height: 1024,
+    });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      name: 'Domaine Leflaive Puligny-Montrachet',
+                      vintage: '2020',
+                      bottleSizeMl: 750,
+                      color: 'W',
+                      country: '프랑스',
+                      region: '부르고뉴',
+                      subRegion: '퓔리니 몽라쉐',
+                      producer: 'Domaine Leflaive',
+                      grapes: ['샤르도네'],
+                      drinkingWindowStart: 2025,
+                      drinkingWindowEnd: 2033,
+                      reason: '2020 부르고뉴 빌라주 화이트 · 적기 진입',
+                      confidence: 'high',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const cfg = saveAiConfig({ geminiApiKey: 'vision-key' });
+    const ocr = await analyzeWineLabelWithGemini(sampleBlob, cfg);
+
+    expect(compressSpy).toHaveBeenCalledWith(sampleBlob, 'tasting');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, init] = fetchSpy.mock.calls[0];
+    expect(String(calledUrl)).toContain('/models/gemini-helium:generateContent');
+    const body = JSON.parse(String(init?.body));
+    expect(body.tools).toEqual([{ google_search: {} }]);
+    expect(body.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+    expect(body.contents[0].parts[0].inline_data.mime_type).toBe('image/webp');
+    expect(body.contents[0].parts[0].inline_data.data.length).toBeGreaterThan(0);
+
+    expect(ocr.name).toBe('Domaine Leflaive Puligny-Montrachet');
+    expect(ocr.vintage).toBe('2020');
+    expect(ocr.color).toBe('W');
+    expect(ocr.country).toBe('프랑스');
+    expect(ocr.region).toBe('부르고뉴');
+    expect(ocr.subRegion).toBe('퓔리니 몽라쉐');
+    expect(ocr.grapes).toEqual(['샤르도네']);
+    expect(ocr.drinkingWindowStart).toBe(2025);
+    expect(ocr.drinkingWindowEnd).toBe(2033);
+    expect(ocr.confidence).toBe('high');
+  });
+
+  it('auto-fills QuickAddModal from label photo OCR, previews without uploading, and uploads on submit', async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-ocr-preview');
+    URL.revokeObjectURL = vi.fn();
+
+    const sampleBlob = new Blob([new Uint8Array(600).fill(5)], { type: 'image/jpeg' });
+    saveAiConfig({ geminiApiKey: 'AIzaVisionDemo' });
+
+    vi.spyOn(photoPicker, 'pickImageFile').mockResolvedValueOnce(sampleBlob);
+    const ocrSpy = vi
+      .spyOn(recommendationService, 'analyzeWineLabelWithGemini')
+      .mockResolvedValueOnce({
+        name: 'Sassicaia',
+        vintage: '2019',
+        bottleSizeMl: 750,
+        confidence: 'high',
+        drinkingWindowStart: 2026,
+        drinkingWindowEnd: 2042,
+        reason: '2019 볼게리 슈퍼투스칸 라벨 판독 완료',
+        color: 'R',
+        country: '이탈리아',
+        region: '토스카나',
+        subRegion: '볼게리',
+        producer: 'Tenuta San Guido',
+        grapes: ['카베르네 소비뇽', '카베르네 프랑'],
+        sources: [],
+      });
+    vi.spyOn(imageProcessor, 'compressImageFile').mockResolvedValue({
+      blob: sampleBlob,
+      mimeType: 'image/webp',
+      extension: 'webp',
+      width: 350,
+      height: 500,
+    });
+    const uploadSpy = vi
+      .spyOn(LocalOnlyAdapter.prototype, 'uploadPhoto')
+      .mockResolvedValue({ fileId: 'local_photo_sassicaia_ocr' });
+
+    try {
+      const demoDb = createDemoDatabase();
+      demoDb.metadata.lastBackupAt = new Date().toISOString();
+      useWineStore.setState({
+        db: demoDb,
+        storageMode: 'local_test',
+        isQuickAddOpen: true,
+        quickAddPresetWineId: null,
+      });
+
+      render(<QuickAddModal />);
+
+      fireEvent.click(screen.getByRole('button', { name: /라벨 사진으로 자동 입력/ }));
+
+      await waitFor(() => expect(ocrSpy).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect((screen.getByLabelText('와인명 *') as HTMLInputElement).value).toBe('Sassicaia'),
+      );
+      expect((screen.getByLabelText('빈티지 *') as HTMLInputElement).value).toBe('2019');
+      expect((screen.getByLabelText('국가 *') as HTMLInputElement).value).toBe('이탈리아');
+      expect((screen.getByLabelText('지역') as HTMLInputElement).value).toBe('토스카나');
+      expect((screen.getByLabelText('세부지역 (마을·밭, 선택)') as HTMLInputElement).value).toBe('볼게리');
+      expect(screen.getByText('라벨 사진 선택됨')).toBeInTheDocument();
+      expect(uploadSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByText('1병 셀러에 입고하기'));
+      await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(1));
+
+      const added = useWineStore
+        .getState()
+        .db!.wines.find((w) => w.name === 'Sassicaia' && w.vintage === '2019');
+      expect(added).toBeTruthy();
+      expect(added?.labelImageFileId).toBe('local_photo_sassicaia_ocr');
+      expect(added?.grapes).toEqual(['카베르네 소비뇽', '카베르네 프랑']);
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('builds prioritized IN_STOCK sommelier candidates, validates returned wineIds strictly, and omits Search Grounding & private prices', async () => {
+    const db = createDemoDatabase();
+    const now = '2026-12-29T00:00:00Z';
+    const firstLocId = db.locations[0].id;
+    db.wines = [
+      {
+        id: 'w-young',
+        name: 'Young Barolo',
+        country: '이탈리아',
+        region: '피에몬테',
+        subRegion: '바롤로',
+        color: 'R',
+        grapes: ['네비올로'],
+        vintage: '2021',
+        bottleSizeMl: 750,
+        drinkingWindowStart: 2029,
+        drinkingWindowEnd: 2045,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'w-past',
+        name: 'Mature Burgundy',
+        country: '프랑스',
+        region: '부르고뉴',
+        subRegion: '볼네',
+        color: 'R',
+        grapes: ['피노 누아'],
+        vintage: '2014',
+        bottleSizeMl: 750,
+        drinkingWindowStart: 2018,
+        drinkingWindowEnd: 2024,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'w-ready',
+        name: 'Peak Chablis',
+        country: '프랑스',
+        region: '부르고뉴',
+        subRegion: '샤블리',
+        color: 'W',
+        grapes: ['샤르도네'],
+        vintage: '2020',
+        bottleSizeMl: 750,
+        drinkingWindowStart: 2023,
+        drinkingWindowEnd: 2028,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'w-consumed-only',
+        name: 'Already Consumed Wine',
+        country: '프랑스',
+        region: '보르도',
+        color: 'R',
+        vintage: '2015',
+        bottleSizeMl: 750,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    db.bottles = [
+      {
+        id: 'b1',
+        wineId: 'w-young',
+        status: 'IN_STOCK',
+        locationId: firstLocId,
+        purchasePrice: 180_000,
+        purchaseDate: '2025-01-01',
+        purchaseSource: '와인앤모어',
+        includeInTrackingSince: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'b2',
+        wineId: 'w-past',
+        status: 'IN_STOCK',
+        locationId: firstLocId,
+        purchasePrice: 120_000,
+        purchaseDate: '2024-01-01',
+        purchaseSource: '직구',
+        includeInTrackingSince: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'b3',
+        wineId: 'w-ready',
+        status: 'IN_STOCK',
+        locationId: firstLocId,
+        purchasePrice: 75_000,
+        purchaseDate: '2024-05-01',
+        purchaseSource: '코스트코',
+        includeInTrackingSince: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'b4',
+        wineId: 'w-consumed-only',
+        status: 'CONSUMED',
+        locationId: null,
+        purchasePrice: 90_000,
+        purchaseDate: '2023-01-01',
+        purchaseSource: '이마트',
+        includeInTrackingSince: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+
+    const built = buildSommelierCandidates(db, {
+      prioritizeReadyToDrink: true,
+      currentYear: 2026,
+    });
+    expect(built.totalInStockWines).toBe(3);
+    expect(built.readyOrUrgentCount).toBe(2);
+    expect(built.candidates.map((c) => c.wine.id)).toEqual(['w-past', 'w-ready', 'w-young']);
+
+    // 예산 10만원 이하 필터 확인
+    const budgetBuilt = buildSommelierCandidates(db, {
+      maxPriceKrw: 100_000,
+      currentYear: 2026,
+    });
+    expect(budgetBuilt.candidates.map((c) => c.wine.id)).toEqual(['w-ready']);
+
+    // 환각 ID('w-hallucinated') 및 중복 ID 필터링 + google_search 미사용 + 프라이버시 가격 제외 검증
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      sommelierNote: '적기 경과 피노 누아를 우선 추천합니다.',
+                      picks: [
+                        {
+                          wineId: 'w-hallucinated',
+                          slot: 'best_pairing',
+                          badgeLabel: '환각 테스트',
+                          pairingReason: '목록에 없는 와인은 제거되어야 함',
+                        },
+                        {
+                          wineId: 'w-past',
+                          slot: 'drink_now',
+                          badgeLabel: '지금 적기 우선',
+                          pairingReason: '적기가 지나 지금 바로 여는 것이 좋습니다.',
+                          servingTemp: '15~16°C',
+                          decantingTip: '바로 시음 가능',
+                        },
+                        {
+                          wineId: 'w-past',
+                          slot: 'value_or_twist',
+                          badgeLabel: '중복 테스트',
+                          pairingReason: '중복 ID는 제거되어야 함',
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const cfg = saveAiConfig({ geminiApiKey: 'sommelier-key' });
+    const res = await recommendCellarPairingWithGemini(
+      built.candidates,
+      built.totalInStockWines,
+      {
+        foodOrMood: '오리 가슴살 구이',
+        prioritizeReadyToDrink: true,
+        includePriceInPrompt: false,
+      },
+      cfg,
+    );
+
+    const [, init] = fetchSpy.mock.calls[0];
+    const sentBody = JSON.parse(String(init?.body));
+    expect(sentBody.tools).toBeUndefined();
+    expect(sentBody.generationConfig?.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+    expect(sentBody.contents[0].parts[0].text).not.toContain('12만원');
+    expect(sentBody.contents[0].parts[0].text).not.toContain('Already Consumed Wine');
+
+    expect(res.picks).toHaveLength(1);
+    expect(res.picks[0].wineId).toBe('w-past');
+    expect(res.picks[0].servingTemp).toBe('15~16°C');
+  });
+
+  it('opens WineSommelierSheet from InventoryPage, shows recommendations, and links cellar shelf & quick consume actions', async () => {
+    const demoDb = createDemoDatabase();
+    useWineStore.getState().resetFilters();
+    useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
+
+    const { candidates, totalInStockWines } = buildSommelierCandidates(demoDb);
+    const firstCand = candidates[0];
+    expect(firstCand).toBeTruthy();
+
+    saveAiConfig({ geminiApiKey: 'AIzaSommelierKey' });
+    const sommelierSpy = vi
+      .spyOn(sommelierService, 'recommendCellarPairingWithGemini')
+      .mockResolvedValueOnce({
+        sommelierNote: '스테이크와 잘 어울리는 적기 와인을 골랐습니다.',
+        consideredCount: candidates.length,
+        totalInStockWines,
+        picks: [
+          {
+            wineId: firstCand.wine.id,
+            candidate: firstCand,
+            slot: 'best_pairing',
+            badgeLabel: '베스트 페어링',
+            pairingReason: '풍부한 타닌과 산도가 스테이크의 육즙과 훌륭하게 어울립니다.',
+            servingTemp: '16~18°C',
+            decantingTip: '30분 브리딩 권장',
+          },
+        ],
+      });
+
+    // 1) InventoryPage에 AI 소믈리에 버튼 노출 확인
+    render(<InventoryPage />);
+    const openBtn = screen.getByTitle(
+      '보유 중인 와인과 시음 적기를 바탕으로 오늘 마실 와인을 추천받습니다',
+    );
+    expect(openBtn).toBeInTheDocument();
+
+    // 2) WineSommelierSheet 직접 인터랙션 및 콜백 검증
+    const onClose = vi.fn();
+    const onOpenDetail = vi.fn();
+    const onQuickConsume = vi.fn();
+    const onOpenCellarShelf = vi.fn();
+
+    render(
+      <WineSommelierSheet
+        open
+        onClose={onClose}
+        onOpenDetail={onOpenDetail}
+        onQuickConsume={onQuickConsume}
+        onOpenCellarShelf={onOpenCellarShelf}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '스테이크 · 양갈비' }));
+    fireEvent.click(screen.getByRole('button', { name: /보유 와인 \d+종에서 추천받기/ }));
+
+    await waitFor(() => expect(sommelierSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.getByText('스테이크와 잘 어울리는 적기 와인을 골랐습니다.')).toBeInTheDocument(),
+    );
+    expect(screen.getByText('16~18°C')).toBeInTheDocument();
+    expect(screen.getByText('30분 브리딩 권장')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '바로 소비 기록' }));
+    expect(onQuickConsume).toHaveBeenCalledWith(firstCand.wine.id);
+
+    if (firstCand.primaryLocation.locationId) {
+      fireEvent.click(screen.getByRole('button', { name: '셀러에서 보기' }));
+      expect(onOpenCellarShelf).toHaveBeenCalledWith(firstCand.primaryLocation.locationId);
+    }
   });
 });

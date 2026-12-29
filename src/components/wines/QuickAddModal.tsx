@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
   RotateCcw,
+  ScanLine,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -36,6 +37,7 @@ import {
   loadAiConfig,
 } from '@/services/ai/aiConfig';
 import {
+  analyzeWineLabelWithGemini,
   downloadCandidateImageBlob,
   ImageDownloadCorsError,
   recommendWineWithGemini,
@@ -116,8 +118,15 @@ export function QuickAddModal() {
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // AI 와인 추천 (시음 적기 · 산지 · 색상 · 라벨 사진 후보) 상태
+  // AI 와인 추천 (시음 적기 · 산지 · 색상 · 라벨 사진 후보) & 라벨 Vision OCR 상태
   const [aiLoading, setAiLoading] = useState(false);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrResultMeta, setOcrResultMeta] = useState<{
+    confidence: 'high' | 'medium' | 'low';
+    existingMatchKind: 'exact' | 'sibling' | null;
+    existingMatchName?: string;
+    detectedBottleSizeMl?: number;
+  } | null>(null);
   const [aiRecommendation, setAiRecommendation] = useState<WineAiRecommendation | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiNeedsConfig, setAiNeedsConfig] = useState(false);
@@ -286,6 +295,8 @@ export function QuickAddModal() {
     aiAbortRef.current?.abort();
     imageDownloadAbortRef.current?.abort();
     setAiLoading(false);
+    setOcrLoading(false);
+    setOcrResultMeta(null);
     setAiRecommendation(null);
     setAiError(null);
     setAiNeedsConfig(false);
@@ -602,6 +613,141 @@ export function QuickAddModal() {
     }
   };
 
+  const runLabelOcrOnBlob = async (blob: Blob) => {
+    const aiConfig = loadAiConfig();
+    if (!hasGeminiConfigured(aiConfig)) {
+      setAiNeedsConfig(true);
+      return;
+    }
+
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+
+    setAiNeedsConfig(false);
+    setAiError(null);
+    setErrorMsg(null);
+    setOcrResultMeta(null);
+    setOcrLoading(true);
+
+    try {
+      const ocr = await analyzeWineLabelWithGemini(blob, aiConfig, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+
+      prevMetaSnapshotRef.current = {
+        color,
+        country,
+        region,
+        subRegion,
+        producer,
+        grapes: [...grapes],
+      };
+
+      const nextColor = ocr.color ?? color;
+      const nextVintage = ocr.vintage ?? vintage;
+      const nextSizeMl = ocr.bottleSizeMl ?? bottleSizeMl;
+
+      setName(ocr.name);
+      if (ocr.vintage) {
+        setVintage(ocr.vintage);
+        setVintageHintActive(false);
+      } else {
+        setVintageHintActive(true);
+        if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+        hintTimerRef.current = setTimeout(() => setVintageHintActive(false), 4500);
+      }
+      if (ocr.bottleSizeMl) {
+        setBottleSizeMl(ocr.bottleSizeMl);
+        if (ocr.bottleSizeMl !== 750) {
+          setShowExtra(true);
+        }
+      }
+      if (ocr.color) setColor(ocr.color);
+      if (ocr.country) setCountry(ocr.country);
+      if (ocr.region) setRegion(ocr.region);
+      else if (ocr.country) setRegion(ocr.country);
+      setSubRegion(ocr.subRegion ?? '');
+      if (ocr.producer) setProducer(ocr.producer);
+      if (ocr.grapes && ocr.grapes.length > 0) setGrapes([...ocr.grapes]);
+      userEditedMetaRef.current = false;
+
+      if (ocr.drinkingWindowStart !== null || ocr.drinkingWindowEnd !== null) {
+        setDwOverride(true);
+        setDwStartStr(ocr.drinkingWindowStart ? String(ocr.drinkingWindowStart) : '');
+        setDwEndStr(ocr.drinkingWindowEnd ? String(ocr.drinkingWindowEnd) : '');
+      }
+
+      setAiRecommendation({
+        drinkingWindowStart: ocr.drinkingWindowStart,
+        drinkingWindowEnd: ocr.drinkingWindowEnd,
+        reason: ocr.reason,
+        country: ocr.country,
+        region: ocr.region,
+        subRegion: ocr.subRegion,
+        color: ocr.color,
+        producer: ocr.producer,
+        grapes: ocr.grapes,
+        sources: ocr.sources,
+      });
+      setAiMetaApplied(true);
+
+      let existingMatchKind: 'exact' | 'sibling' | null = null;
+      let existingMatchName: string | undefined;
+      if (db) {
+        const exactMatch = findMatchingWineMaster(db.wines, {
+          name: ocr.name,
+          vintage: nextVintage,
+          bottleSizeMl: nextSizeMl,
+          color: nextColor,
+        });
+        if (exactMatch) {
+          existingMatchKind = 'exact';
+          existingMatchName = `${exactMatch.name} (${exactMatch.vintage})`;
+        } else {
+          const gKey = buildWineLabelGroupKey({ name: ocr.name, color: nextColor });
+          const sibling = db.wines.find((w) => buildWineLabelGroupKey(w) === gKey);
+          if (sibling) {
+            existingMatchKind = 'sibling';
+            existingMatchName = `${sibling.name} (${sibling.vintage})`;
+          }
+        }
+      }
+
+      setOcrResultMeta({
+        confidence: ocr.confidence,
+        existingMatchKind,
+        existingMatchName,
+        detectedBottleSizeMl: ocr.bottleSizeMl,
+      });
+      showToast('라벨 사진을 판독해 와인 정보를 채웠습니다. 빈티지·가격을 확인해 주세요.', 'success');
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      const msg =
+        err instanceof Error ? err.message : '라벨 사진 자동 판독에 실패했습니다.';
+      setAiError(msg);
+    } finally {
+      if (!controller.signal.aborted) {
+        setOcrLoading(false);
+      }
+    }
+  };
+
+  const handlePickAndScanLabel = async () => {
+    if (pickingLocalLabel || ocrLoading) return;
+    setPickingLocalLabel(true);
+    let pickedBlob: Blob | null = null;
+    try {
+      pickedBlob = await pickImageFile({ preset: 'tasting' });
+    } finally {
+      setPickingLocalLabel(false);
+    }
+    if (!pickedBlob) return;
+    replaceLabelPreview(pickedBlob, 'label_ocr');
+    setCandidateCorsHintUrl(null);
+    setImageSearchError(null);
+    await runLabelOcrOnBlob(pickedBlob);
+  };
+
   const handleFormPaste = (e: React.ClipboardEvent<HTMLFormElement>) => {
     const items = e.clipboardData?.items;
     if (!items) return;
@@ -636,6 +782,8 @@ export function QuickAddModal() {
     aiAbortRef.current?.abort();
     imageDownloadAbortRef.current?.abort();
     setAiLoading(false);
+    setOcrLoading(false);
+    setOcrResultMeta(null);
     setAiRecommendation(null);
     setAiError(null);
     setAiNeedsConfig(false);
@@ -803,6 +951,67 @@ export function QuickAddModal() {
           </div>
         )}
 
+        {/* 0. 라벨 사진 Vision OCR 원클릭 자동 입력 */}
+        <div className="space-y-2 rounded-2xl border border-forest/30 bg-forest/[0.06] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-primary">라벨 사진으로 자동 입력 (Gemini Vision)</p>
+              <p className="text-[11px] text-secondary">
+                병 라벨을 찍으면 와인명·빈티지·산지·품종·적기를 한 번에 채우고 사진도 자동 첨부합니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={pickingLocalLabel || ocrLoading || aiLoading}
+              onClick={() => void handlePickAndScanLabel()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-55"
+            >
+              {ocrLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <ScanLine className="h-3.5 w-3.5" />
+              )}
+              <span>{ocrLoading ? '라벨 판독 중...' : '라벨 사진으로 자동 입력'}</span>
+            </button>
+          </div>
+
+          {ocrResultMeta && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-forest/15 pt-2 text-[11px]">
+              <span
+                className={`rounded-full px-2 py-0.5 font-bold ${
+                  ocrResultMeta.confidence === 'high'
+                    ? 'bg-status-ok/15 text-status-ok'
+                    : ocrResultMeta.confidence === 'low'
+                      ? 'bg-status-warn/20 text-status-warn'
+                      : 'bg-forest/15 text-forest'
+                }`}
+              >
+                라벨 인식{' '}
+                {ocrResultMeta.confidence === 'high'
+                  ? '높음'
+                  : ocrResultMeta.confidence === 'low'
+                    ? '확인 필요'
+                    : '보통'}
+              </span>
+              {ocrResultMeta.detectedBottleSizeMl && ocrResultMeta.detectedBottleSizeMl !== 750 && (
+                <span className="rounded-full bg-elevated px-2 py-0.5 font-semibold text-primary">
+                  용량 {ocrResultMeta.detectedBottleSizeMl}ml 감지
+                </span>
+              )}
+              {ocrResultMeta.existingMatchKind === 'exact' && (
+                <span className="font-semibold text-forest">
+                  · 기존 셀러 동일 와인({ocrResultMeta.existingMatchName})에 자동 합산됩니다
+                </span>
+              )}
+              {ocrResultMeta.existingMatchKind === 'sibling' && (
+                <span className="font-semibold text-secondary">
+                  · 같은 와인의 다른 빈티지({ocrResultMeta.existingMatchName}) 보유 중
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* 1. 와인명 + 자동완성 */}
         <div className="relative space-y-1.5">
           <label className="text-xs font-bold text-secondary" htmlFor="add-wine-name">
@@ -941,7 +1150,7 @@ export function QuickAddModal() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={aiLoading || !name.trim()}
+              disabled={aiLoading || ocrLoading || !name.trim()}
               onClick={() => void handleRunAiRecommend()}
               className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-gold/45 bg-gold/[0.12] px-3 py-2 text-xs font-bold text-primary transition-colors hover:bg-gold/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -955,7 +1164,7 @@ export function QuickAddModal() {
 
             <button
               type="button"
-              disabled={pickingLocalLabel}
+              disabled={pickingLocalLabel || ocrLoading}
               onClick={() => void handlePickLocalLabel()}
               className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-secondary transition-colors hover:border-forest hover:text-forest disabled:opacity-50"
               title="카메라 촬영 또는 앨범에서 라벨 사진 직접 선택"
@@ -1158,6 +1367,22 @@ export function QuickAddModal() {
                   </p>
                 )}
               </div>
+              {selectedLabelBlob && (
+                <button
+                  type="button"
+                  disabled={ocrLoading || aiLoading}
+                  onClick={() => void runLabelOcrOnBlob(selectedLabelBlob)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-forest/35 bg-forest/10 px-2.5 py-1.5 text-[11px] font-bold text-forest transition-colors hover:bg-forest hover:text-white disabled:opacity-50"
+                  title="선택된 라벨 사진에서 와인 정보를 AI로 판독"
+                >
+                  {ocrLoading ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <ScanLine className="h-3 w-3" />
+                  )}
+                  <span>{ocrLoading ? '판독 중' : '이 사진 인식'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => replaceLabelPreview(null, null)}

@@ -1,4 +1,4 @@
-import { ChevronDown, LayoutGrid, List, Plus, RotateCcw, Share2, Wine } from 'lucide-react';
+import { ChevronDown, LayoutGrid, List, Plus, RotateCcw, Share2, Sparkles, Wine } from 'lucide-react';
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { WINE_COLOR_LABELS, type BottleInstance } from '@/types/schema';
 import { calculateWineGroupPrice } from '@/services/analytics/statsCalculator';
@@ -23,6 +23,9 @@ import { WineGroupCard, type WineGroupItem } from '@/components/wines/WineGroupC
 
 const ShareListModal = lazy(() =>
   import('@/components/wines/ShareListModal').then((m) => ({ default: m.ShareListModal })),
+);
+const WineSommelierSheet = lazy(() =>
+  import('@/components/wines/WineSommelierSheet').then((m) => ({ default: m.WineSommelierSheet })),
 );
 
 const DRINKING_WINDOW_FILTER_LABELS: Record<
@@ -87,10 +90,12 @@ export function InventoryPage() {
   const isShareModalOpen = useWineStore((s) => s.isShareModalOpen);
   const openShareModal = useWineStore((s) => s.openShareModal);
   const closeShareModal = useWineStore((s) => s.closeShareModal);
+  const requestOpenCellarShelf = useWineStore((s) => s.requestOpenCellarShelf);
   const showToast = useWineStore((s) => s.showToast);
 
   const [selectedWineId, setSelectedWineId] = useState<string | null>(null);
   const [quickConsumeWineId, setQuickConsumeWineId] = useState<string | null>(null);
+  const [sommelierOpen, setSommelierOpen] = useState(false);
   const [compactView, setCompactView] = useState<boolean>(loadInitialCompactView);
   const [swipedWineId, setSwipedWineId] = useState<string | null>(null);
 
@@ -312,6 +317,7 @@ export function InventoryPage() {
   if (!db) return null;
 
   const hasAnyWineInCellar = db.wines.length > 0;
+  const hasInStockWines = db.bottles.some((b) => b.status === 'IN_STOCK');
 
   return (
     <div className="space-y-3">
@@ -332,6 +338,19 @@ export function InventoryPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* AI 소믈리에 페어링·오픈 추천 버튼 */}
+          <button
+            type="button"
+            disabled={!hasInStockWines}
+            onClick={() => setSommelierOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-gold/45 bg-gold/[0.12] px-2.5 py-1 text-xs font-bold text-primary transition-colors hover:bg-gold/25 disabled:cursor-not-allowed disabled:opacity-45"
+            title="보유 중인 와인과 시음 적기를 바탕으로 오늘 마실 와인을 추천받습니다"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-gold" />
+            <span className="sm:hidden">소믈리에</span>
+            <span className="hidden sm:inline">AI 소믈리에</span>
+          </button>
+
           {/* 정렬 드롭다운 */}
           <div className="relative inline-flex items-center">
             <select
@@ -483,6 +502,19 @@ export function InventoryPage() {
             onClose={closeShareModal}
             groups={groups}
             filterSummary={filterSummary}
+          />
+        </Suspense>
+      )}
+
+      {/* 보유 와인 기반 AI 소믈리에 페어링·오픈 추천 시트 (열릴 때 지연 로드) */}
+      {sommelierOpen && (
+        <Suspense fallback={null}>
+          <WineSommelierSheet
+            open={sommelierOpen}
+            onClose={() => setSommelierOpen(false)}
+            onOpenDetail={(wineId) => setSelectedWineId(wineId)}
+            onQuickConsume={(wineId) => setQuickConsumeWineId(wineId)}
+            onOpenCellarShelf={(locationId) => requestOpenCellarShelf(locationId)}
           />
         </Suspense>
       )}

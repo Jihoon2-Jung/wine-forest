@@ -5,12 +5,13 @@ import {
   Eye,
   EyeOff,
   FlaskConical,
+  RefreshCw,
   Save,
   Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   clearAiConfig,
   DEFAULT_GEMINI_MODEL,
@@ -19,11 +20,15 @@ import {
   hasGeminiConfigured,
   hasImageSearchConfigured,
   loadAiConfig,
+  loadCachedGeminiModels,
   normalizeAiConfig,
   saveAiConfig,
+  saveCachedGeminiModels,
   type AiRecommendationConfig,
+  type CachedGeminiModelOption,
 } from '@/services/ai/aiConfig';
 import {
+  fetchAvailableGeminiModels,
   testAiConfigConnection,
   type AiConnectionTestResult,
 } from '@/services/ai/wineRecommendationService';
@@ -43,9 +48,21 @@ export function AiRecommendationSettingsCard({
   const [savedConfig, setSavedConfig] = useState<AiRecommendationConfig>(() => loadAiConfig());
   const [draft, setDraft] = useState<AiRecommendationConfig>(() => loadAiConfig());
   const [expanded, setExpanded] = useState<boolean>(defaultOpen);
-  const [customModelMode, setCustomModelMode] = useState<boolean>(
-    () => !PRESET_MODEL_VALUES.has(loadAiConfig().geminiModel),
-  );
+  const [cachedModelsPayload, setCachedModelsPayload] = useState(() => loadCachedGeminiModels());
+  const [fetchingModels, setFetchingModels] = useState(false);
+  const [modelsFetchNotice, setModelsFetchNotice] = useState<{
+    tone: 'ok' | 'error';
+    text: string;
+  } | null>(null);
+  const [customModelMode, setCustomModelMode] = useState<boolean>(() => {
+    const initialModel = loadAiConfig().geminiModel;
+    if (PRESET_MODEL_VALUES.has(initialModel)) return false;
+    const cached = loadCachedGeminiModels();
+    const standardCachedIds = new Set(
+      (cached?.models ?? []).filter((m) => m.tier === 'standard').map((m) => m.id),
+    );
+    return !standardCachedIds.has(initialModel);
+  });
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showSerperKey, setShowSerperKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -54,6 +71,66 @@ export function AiRecommendationSettingsCard({
   const geminiReady = hasGeminiConfigured(savedConfig);
   const imageSearchReady = hasImageSearchConfigured(savedConfig);
   const anyReady = hasAnyAiFeatureConfigured(savedConfig);
+
+  // 기본 프리셋 + API에서 불러온 표준(가성비) 모델을 중복 없이 결합 (고비용 상위 모델은 과금 방지를 위해 기본 목록 제외)
+  const fetchedStandardModels = useMemo<CachedGeminiModelOption[]>(() => {
+    const raw = cachedModelsPayload?.models ?? [];
+    return raw.filter((m) => m.tier === 'standard' && !PRESET_MODEL_VALUES.has(m.id));
+  }, [cachedModelsPayload]);
+
+  const knownSelectModelIds = useMemo(() => {
+    const ids = new Set<string>(PRESET_MODEL_VALUES);
+    for (const m of fetchedStandardModels) {
+      ids.add(m.id);
+    }
+    return ids;
+  }, [fetchedStandardModels]);
+
+  const handleFetchModels = async () => {
+    const key = draft.geminiApiKey.trim();
+    if (!key) {
+      setModelsFetchNotice({
+        tone: 'error',
+        text: '최신 모델 목록을 불러오려면 Gemini API 키를 먼저 입력해 주세요.',
+      });
+      return;
+    }
+    setFetchingModels(true);
+    setModelsFetchNotice(null);
+    try {
+      const models = await fetchAvailableGeminiModels(key);
+      if (models.length === 0) {
+        setModelsFetchNotice({
+          tone: 'error',
+          text: '호출 가능한 Gemini 텍스트·비전 모델을 찾지 못했습니다.',
+        });
+        return;
+      }
+      const saved = saveCachedGeminiModels(models);
+      setCachedModelsPayload(saved);
+      const standardCount = models.filter((m) => m.tier === 'standard').length;
+      const skippedPremiumCount = models.length - standardCount;
+      const suffix =
+        skippedPremiumCount > 0 ? ` (고비용 상위 모델 ${skippedPremiumCount}종 제외)` : '';
+      setModelsFetchNotice({
+        tone: 'ok',
+        text: `최신 모델 ${standardCount}종을 불러왔습니다${suffix}.`,
+      });
+      if (
+        customModelMode &&
+        models.some((m) => m.tier === 'standard' && m.id === draft.geminiModel.trim())
+      ) {
+        setCustomModelMode(false);
+      }
+    } catch (err) {
+      setModelsFetchNotice({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '최신 모델 목록 조회에 실패했습니다.',
+      });
+    } finally {
+      setFetchingModels(false);
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +162,8 @@ export function AiRecommendationSettingsCard({
     const empty = loadAiConfig();
     setSavedConfig(empty);
     setDraft(empty);
+    setCachedModelsPayload(null);
+    setModelsFetchNotice(null);
     setCustomModelMode(false);
     setTestResult(null);
     showToast('이 기기에 저장된 AI API 키를 모두 삭제했습니다.', 'info');
@@ -105,7 +184,7 @@ export function AiRecommendationSettingsCard({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
               <Sparkles className="h-4 w-4 text-gold" />
-              <span>AI 와인 추천 설정 (사진 · 시음 적기 · 산지)</span>
+              <span>AI 와인 추천 설정 (라벨 OCR · 적기 · 소믈리에)</span>
             </h3>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -135,7 +214,7 @@ export function AiRecommendationSettingsCard({
       {expanded && (
         <form onSubmit={handleSave} className="mt-4 space-y-4 border-t border-subtle pt-4">
           <p className="text-xs text-secondary">
-            와인 입고 시 이름으로 시음 적기·산지·색상·라벨 사진을 자동 추천받습니다. (완전 무서버 · 기기 로컬 보관)
+            와인 라벨 사진 자동 인식(OCR), 시음 적기·산지 추천, 보유 와인 AI 소믈리에 페어링에 사용됩니다. (완전 무서버 · 기기 로컬 보관)
           </p>
           <div className="rounded-xl border border-forest/25 bg-forest/[0.08] px-3.5 py-2.5 text-[11px] leading-relaxed text-secondary">
             <strong className="text-primary">보안 안내:</strong> 입력한 API 키는{' '}
@@ -143,11 +222,11 @@ export function AiRecommendationSettingsCard({
             Drive(<code>wine_db.json</code>), Git 저장소, 공유 링크에는 절대 저장되지 않습니다.
           </div>
 
-          {/* 1. Google Gemini API (시음 적기 · 산지 · 색상) */}
+          {/* 1. Google Gemini API (라벨 OCR · 시음 적기 · 산지 · 소믈리에) */}
           <div className="space-y-2.5 rounded-xl border border-subtle bg-elevated/45 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-xs font-bold text-primary">
-                1. Google Gemini API (시음 적기 · 국가 · 지역 · 세부지역 · 색상)
+                1. Google Gemini API (라벨 OCR · 시음 적기 · 산지 · 소믈리에)
               </span>
               <a
                 href="https://aistudio.google.com/apikey"
@@ -173,6 +252,7 @@ export function AiRecommendationSettingsCard({
                   onChange={(e) => {
                     setDraft((p) => ({ ...p, geminiApiKey: e.target.value }));
                     setTestResult(null);
+                    setModelsFetchNotice(null);
                   }}
                   placeholder="AIza..."
                   className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
@@ -188,14 +268,31 @@ export function AiRecommendationSettingsCard({
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label htmlFor="ai-gemini-model" className="block text-[11px] font-semibold text-secondary">
-                Gemini 모델 (기본: {DEFAULT_GEMINI_MODEL})
-              </label>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label htmlFor="ai-gemini-model" className="block text-[11px] font-semibold text-secondary">
+                  Gemini 모델 (기본: {DEFAULT_GEMINI_MODEL})
+                </label>
+                <button
+                  type="button"
+                  disabled={fetchingModels || !draft.geminiApiKey.trim()}
+                  onClick={() => void handleFetchModels()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:border-forest hover:text-forest disabled:cursor-not-allowed disabled:opacity-50"
+                  title="Gemini API에서 현재 사용 가능한 최신 모델 목록을 무료로 불러옵니다"
+                >
+                  <RefreshCw className={`h-3 w-3 ${fetchingModels ? 'animate-spin' : ''}`} />
+                  <span>{fetchingModels ? '불러오는 중...' : '최신 모델 불러오기'}</span>
+                </button>
+              </div>
+
               <select
                 id="ai-gemini-model"
                 aria-label="Gemini 모델 선택"
-                value={customModelMode ? '__custom__' : draft.geminiModel}
+                value={
+                  customModelMode || !knownSelectModelIds.has(draft.geminiModel)
+                    ? '__custom__'
+                    : draft.geminiModel
+                }
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === '__custom__') {
@@ -208,15 +305,26 @@ export function AiRecommendationSettingsCard({
                 }}
                 className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
               >
-                {GEMINI_MODEL_PRESETS.map((preset) => (
-                  <option key={preset.value} value={preset.value}>
-                    {preset.label}
-                  </option>
-                ))}
+                <optgroup label="기본 권장 프리셋">
+                  {GEMINI_MODEL_PRESETS.map((preset) => (
+                    <option key={preset.value} value={preset.value}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </optgroup>
+                {fetchedStandardModels.length > 0 && (
+                  <optgroup label="API에서 불러온 최신 모델">
+                    {fetchedStandardModels.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
                 <option value="__custom__">직접 모델 ID 입력...</option>
               </select>
 
-              {customModelMode && (
+              {(customModelMode || !knownSelectModelIds.has(draft.geminiModel)) && (
                 <input
                   type="text"
                   aria-label="커스텀 Gemini 모델 ID"
@@ -228,6 +336,21 @@ export function AiRecommendationSettingsCard({
                   placeholder={DEFAULT_GEMINI_MODEL}
                   className="mt-1.5 w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary focus:border-forest focus:outline-none"
                 />
+              )}
+
+              {modelsFetchNotice && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    modelsFetchNotice.tone === 'ok' ? 'text-status-ok' : 'text-status-danger'
+                  }`}
+                >
+                  {modelsFetchNotice.text}
+                </p>
+              )}
+              {!modelsFetchNotice && cachedModelsPayload && (
+                <p className="text-[11px] text-secondary">
+                  최근 동기화: {new Date(cachedModelsPayload.fetchedAt).toLocaleString('ko-KR')} (24시간 캐시)
+                </p>
               )}
             </div>
           </div>
