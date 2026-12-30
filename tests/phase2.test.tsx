@@ -1013,11 +1013,11 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
       demoDb.wines.push(w2019, w2020);
       useWineStore.setState({ db: demoDb, storageMode: 'local_test' });
 
-      // 1) 단독 빈티지 와인은 범위 선택 없이 통합 라벨 선택 시트(AI 사진 추천·앨범·카메라)를 표시하고 앨범 선택 시 source:'photos'로 호출
+      // 1) 단독 빈티지 와인은 범위 선택 없이 통합 라벨 선택 시트(웹에서 사진 찾기·앨범·카메라)를 표시하고 앨범 선택 시 source:'photos'로 호출
       const { rerender } = render(<WineDetailSheet wineId={soloWine.id} onClose={vi.fn()} />);
       fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
       expect(screen.getByText('라벨 사진 등록')).toBeInTheDocument();
-      expect(screen.getByText('AI 사진 추천')).toBeInTheDocument();
+      expect(screen.getByText('웹에서 사진 찾기')).toBeInTheDocument();
       expect(screen.getByText('앨범에서 선택')).toBeInTheDocument();
       expect(screen.getByText('카메라로 촬영')).toBeInTheDocument();
       expect(screen.queryByRole('radiogroup', { name: '라벨 사진 적용 범위' })).not.toBeInTheDocument();
@@ -1033,7 +1033,7 @@ describe('Per-Vintage Label Scope Selection (Option 1 — Schema-Free)', () => {
       fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
       expect(screen.getByText('교체 적용 범위')).toBeInTheDocument();
       expect(screen.getByText('2018 빈티지만 교체')).toBeInTheDocument();
-      expect(screen.getByText('AI 사진 추천')).toBeInTheDocument();
+      expect(screen.getByText('웹에서 사진 찾기')).toBeInTheDocument();
       expect(screen.getByText('다른 빈티지 기존 라벨 그대로 쓰기')).toBeInTheDocument();
 
       // '다른 빈티지 기존 라벨 그대로 쓰기' 클릭 시 2018이 공통 라벨(label_std_group)로 전환
@@ -1697,41 +1697,42 @@ describe('Intake Modal Title, Default Intake Location & Collapsible Settings', (
       render(<SettingsPage />);
 
       // 예외 2개 섹션은 항상 펼침 상태로 노출
-      expect(screen.getByText('Google Drive 동기화 모드')).toBeInTheDocument();
+      expect(screen.getByText('Google Drive 동기화')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '지금 동기화' })).toBeInTheDocument();
-      expect(screen.getByText('로컬 캐시 초기화')).toBeInTheDocument();
+      expect(screen.getByText('이 기기 데이터 초기화')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: '초기화' })).toBeInTheDocument();
 
-      // 나머지 6개 섹션은 모두 기본 접힘(aria-expanded="false") + 내부 본문 숨김
+      // 나머지 7개 섹션은 모두 기본 접힘(aria-expanded="false") + 내부 본문 숨김
       const collapsibleTitles = [
-        /와인 입고 기본 보관 위치/,
-        /백업 스냅샷 관리/,
-        /JSON 데이터 내보내기 \/ 가져오기/,
-        /음용 적기\(Drinking Window\) 일괄 자동 채우기/,
-        /AI 와인 추천 설정/,
-        /누적 지출 기준일/,
+        /소믈리에/,
+        /기본 보관 위치/,
+        /음용 적기 자동 채우기/,
+        /Google 시트 연동/,
+        /백업 및 복원/,
+        /데이터 가져오기 · 내보내기/,
+        /지출 집계 시작일/,
       ];
       for (const pattern of collapsibleTitles) {
         const btn = screen.getByRole('button', { name: pattern });
         expect(btn).toHaveAttribute('aria-expanded', 'false');
       }
-      expect(screen.queryByLabelText('와인 입고 기본 보관 위치')).not.toBeInTheDocument();
-      expect(screen.queryByText('지금 수동 백업')).not.toBeInTheDocument();
-      expect(screen.queryByText('로컬 JSON 내보내기')).not.toBeInTheDocument();
-      expect(screen.queryByText(/미입력 .* 자동 채우기/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('기본 보관 위치')).not.toBeInTheDocument();
+      expect(screen.queryByText('지금 백업')).not.toBeInTheDocument();
+      expect(screen.queryByText('데이터 내보내기')).not.toBeInTheDocument();
+      expect(screen.queryByText(/미입력 .* 채우기/)).not.toBeInTheDocument();
 
       // 각 섹션 클릭 시 펼쳐짐 확인
-      fireEvent.click(screen.getByRole('button', { name: /와인 입고 기본 보관 위치/ }));
-      expect(screen.getByLabelText('와인 입고 기본 보관 위치')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /기본 보관 위치/ }));
+      expect(screen.getByLabelText('기본 보관 위치')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /백업 스냅샷 관리/ }));
-      expect(screen.getByText('지금 수동 백업')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /백업 및 복원/ }));
+      expect(screen.getByText('지금 백업')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /JSON 데이터 내보내기 \/ 가져오기/ }));
-      expect(screen.getByText('로컬 JSON 내보내기')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /데이터 가져오기 · 내보내기/ }));
+      expect(screen.getByText('데이터 내보내기')).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: /음용 적기\(Drinking Window\) 일괄 자동 채우기/ }));
-      expect(screen.getByText(/Wine Spectator/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /음용 적기 자동 채우기/ }));
+      expect(screen.getByText(/추천 시음 기간을 한 번에 채웁니다/)).toBeInTheDocument();
 
       await waitFor(() => expect(fetchBackupsSpy).toHaveBeenCalled());
     } finally {
@@ -1756,12 +1757,12 @@ describe('Intake Modal Title, Default Intake Location & Collapsible Settings', (
       render(<SettingsPage />);
 
       // 기본 보관 위치 아코디언을 열어 '삼성 2-7' 선택 후 저장
-      fireEvent.click(screen.getByRole('button', { name: /와인 입고 기본 보관 위치/ }));
-      const select = screen.getByLabelText('와인 입고 기본 보관 위치') as HTMLSelectElement;
+      fireEvent.click(screen.getByRole('button', { name: /기본 보관 위치/ }));
+      const select = screen.getByLabelText('기본 보관 위치') as HTMLSelectElement;
       expect(select.value).toBe('loc_living_room');
 
       fireEvent.change(select, { target: { value: 'loc_samsung_2_7' } });
-      fireEvent.click(screen.getByRole('button', { name: '기본 위치 저장' }));
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
       await waitFor(() =>
         expect(useWineStore.getState().db?.metadata.defaultIntakeLocationId).toBe('loc_samsung_2_7'),

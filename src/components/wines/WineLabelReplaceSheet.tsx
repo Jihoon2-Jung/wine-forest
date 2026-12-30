@@ -339,7 +339,7 @@ export function WineLabelReplaceSheet({
       dismissible={!isBusy}
       title={
         view === 'ai'
-          ? 'AI 라벨 사진 추천'
+          ? '라벨 사진 검색'
           : isReplace
             ? '라벨 사진 교체'
             : '라벨 사진 등록'
@@ -545,7 +545,7 @@ export function WineLabelReplaceSheet({
                 <Sparkles className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-primary">AI 사진 추천</div>
+                <div className="text-sm font-bold text-primary">웹에서 사진 찾기</div>
                 <p className="mt-0.5 text-[11px] leading-snug text-secondary">
                   웹에서 이 와인의 보틀·라벨 사진 후보를 찾아 선택합니다.
                 </p>
@@ -620,7 +620,7 @@ export function WineLabelReplaceSheet({
           {needsSerperConfig ? (
             <div className="space-y-2.5 rounded-xl border border-status-warn/35 bg-status-warn/10 p-3.5 text-xs text-primary">
               <p className="leading-relaxed">
-                라벨 사진 추천에는 설정의 <strong>Serper.dev API 키</strong>가 필요합니다.
+                <strong>설정 &gt; 소믈리에</strong>에서 사진 검색 키를 먼저 등록해 주세요.
               </p>
               <a
                 href="#/settings?section=ai"

@@ -1293,7 +1293,7 @@ export async function testAiConfigConnection(
         }
 
         if (genRes.status >= 200 && genRes.status < 300) {
-          result.gemini = { ok: true, message: `Gemini 연결 성공 (${model})` };
+          result.gemini = { ok: true, message: `Gemini 연결됨 (${model})` };
         } else {
           result.gemini = {
             ok: false,
@@ -1318,12 +1318,12 @@ export async function testAiConfigConnection(
       );
       result.imageSearch =
         items.length > 0
-          ? { ok: true, message: 'Serper.dev 연결 성공 (이미지 후보 확인됨)' }
-          : { ok: true, message: 'Serper.dev 연결됨 (검색 결과 0건)' };
+          ? { ok: true, message: '사진 검색 연결됨' }
+          : { ok: true, message: '사진 검색 연결됨 (결과 없음)' };
     } catch (err) {
       result.imageSearch = {
         ok: false,
-        message: err instanceof Error ? err.message : '이미지 검색 API 연결에 실패했습니다.',
+        message: err instanceof Error ? err.message : '사진 검색 연결에 실패했습니다.',
       };
     }
   }

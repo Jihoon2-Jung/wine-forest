@@ -9,10 +9,10 @@ export const GEMINI_MODELS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 export const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 
 export const GEMINI_MODEL_PRESETS = [
-  { value: 'gemini-helium', label: 'Gemini Helium (기본 · 권장 · 최신 가성비)' },
-  { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (범용 · 안정)' },
-  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (초경량 · 최저가)' },
-  { value: 'gemini-flash-latest', label: 'Gemini Flash Latest (최신 자동 별칭)' },
+  { value: 'gemini-helium', label: 'Gemini Helium (추천)' },
+  { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
+  { value: 'gemini-flash-latest', label: 'Gemini Flash Latest' },
 ] as const;
 
 export type GeminiModelTier = 'standard' | 'premium';

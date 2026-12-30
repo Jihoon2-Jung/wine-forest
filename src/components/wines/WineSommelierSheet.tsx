@@ -179,8 +179,8 @@ export function WineSommelierSheet({
     <BottomSheet
       open={open}
       onClose={onClose}
-      title="오늘 뭐 마실까? AI 소믈리에"
-      subtitle="보유 중인 셀러 와인과 시음 적기를 기준으로 지금 열기 좋은 와인을 추천합니다."
+      title="소믈리에"
+      subtitle="보유 중인 와인 중 지금 마시기 좋은 병을 추천합니다."
       maxWidthClass="md:max-w-2xl"
     >
       <div className="space-y-4">
@@ -322,7 +322,7 @@ export function WineSommelierSheet({
         {needsConfig && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/35 bg-status-warn/10 px-3.5 py-2.5 text-xs text-primary">
             <span>
-              AI 소믈리에를 사용하려면 설정에서 <strong>Gemini API 키</strong>를 먼저 등록해 주세요.
+              <strong>설정 &gt; 소믈리에</strong>에서 키를 먼저 등록해 주세요.
             </span>
             <a
               href="#/settings?section=ai"

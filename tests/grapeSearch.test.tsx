@@ -390,7 +390,7 @@ describe('Grape Variety Search, Normalization, Blending Display & AI Integration
 
     fireEvent.change(screen.getByLabelText('와인명 *'), { target: { value: 'Opus One' } });
     fireEvent.change(screen.getByLabelText('빈티지 *'), { target: { value: '2019' } });
-    fireEvent.click(screen.getByText('AI 사진 · 적기 · 산지 추천'));
+    fireEvent.click(screen.getByText('소믈리에 자동 채우기'));
 
     await waitFor(() => expect(screen.getByText(/추천 품종:/)).toBeInTheDocument());
 

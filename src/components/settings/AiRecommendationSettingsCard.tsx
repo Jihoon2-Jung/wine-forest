@@ -17,8 +17,6 @@ import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_PRESETS,
   hasAnyAiFeatureConfigured,
-  hasGeminiConfigured,
-  hasImageSearchConfigured,
   loadAiConfig,
   loadCachedGeminiModels,
   normalizeAiConfig,
@@ -68,8 +66,6 @@ export function AiRecommendationSettingsCard({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<AiConnectionTestResult | null>(null);
 
-  const geminiReady = hasGeminiConfigured(savedConfig);
-  const imageSearchReady = hasImageSearchConfigured(savedConfig);
   const anyReady = hasAnyAiFeatureConfigured(savedConfig);
 
   // 기본 프리셋 + API에서 불러온 표준(가성비) 모델을 중복 없이 결합 (고비용 상위 모델은 과금 방지를 위해 기본 목록 제외)
@@ -91,7 +87,7 @@ export function AiRecommendationSettingsCard({
     if (!key) {
       setModelsFetchNotice({
         tone: 'error',
-        text: '최신 모델 목록을 불러오려면 Gemini API 키를 먼저 입력해 주세요.',
+        text: '모델 목록을 불러오려면 Gemini API 키를 먼저 입력해 주세요.',
       });
       return;
     }
@@ -102,19 +98,16 @@ export function AiRecommendationSettingsCard({
       if (models.length === 0) {
         setModelsFetchNotice({
           tone: 'error',
-          text: '호출 가능한 Gemini 텍스트·비전 모델을 찾지 못했습니다.',
+          text: '사용 가능한 모델을 찾지 못했습니다.',
         });
         return;
       }
       const saved = saveCachedGeminiModels(models);
       setCachedModelsPayload(saved);
       const standardCount = models.filter((m) => m.tier === 'standard').length;
-      const skippedPremiumCount = models.length - standardCount;
-      const suffix =
-        skippedPremiumCount > 0 ? ` (고비용 상위 모델 ${skippedPremiumCount}종 제외)` : '';
       setModelsFetchNotice({
         tone: 'ok',
-        text: `최신 모델 ${standardCount}종을 불러왔습니다${suffix}.`,
+        text: `모델 ${standardCount}종을 불러왔습니다.`,
       });
       if (
         customModelMode &&
@@ -125,7 +118,7 @@ export function AiRecommendationSettingsCard({
     } catch (err) {
       setModelsFetchNotice({
         tone: 'error',
-        text: err instanceof Error ? err.message : '최신 모델 목록 조회에 실패했습니다.',
+        text: err instanceof Error ? err.message : '모델 목록 조회에 실패했습니다.',
       });
     } finally {
       setFetchingModels(false);
@@ -138,13 +131,13 @@ export function AiRecommendationSettingsCard({
     setSavedConfig(next);
     setDraft(next);
     setTestResult(null);
-    showToast('AI 추천 API 설정을 이 기기에 저장했습니다.', 'success');
+    showToast('소믈리에 설정을 저장했습니다.', 'success');
   };
 
   const handleTest = async () => {
     const normalized = normalizeAiConfig(draft);
     if (!hasAnyAiFeatureConfigured(normalized)) {
-      showToast('테스트할 Gemini API 키 또는 Serper.dev API 키를 먼저 입력해 주세요.', 'warning');
+      showToast('확인할 API 키를 먼저 입력해 주세요.', 'warning');
       return;
     }
     setTesting(true);
@@ -166,7 +159,7 @@ export function AiRecommendationSettingsCard({
     setModelsFetchNotice(null);
     setCustomModelMode(false);
     setTestResult(null);
-    showToast('이 기기에 저장된 AI API 키를 모두 삭제했습니다.', 'info');
+    showToast('저장된 키를 삭제했습니다.', 'info');
   };
 
   return (
@@ -184,7 +177,7 @@ export function AiRecommendationSettingsCard({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
               <Sparkles className="h-4 w-4 text-gold" />
-              <span>AI 와인 추천 설정 (라벨 OCR · 적기 · 소믈리에)</span>
+              <span>소믈리에</span>
             </h3>
             <span
               className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
@@ -193,14 +186,7 @@ export function AiRecommendationSettingsCard({
                   : 'bg-elevated text-secondary'
               }`}
             >
-              {anyReady
-                ? [
-                    geminiReady ? savedConfig.geminiModel : null,
-                    imageSearchReady ? 'Serper.dev' : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
-                : '미설정'}
+              {anyReady ? '연결됨' : '미설정'}
             </span>
           </div>
         </div>
@@ -213,28 +199,21 @@ export function AiRecommendationSettingsCard({
 
       {expanded && (
         <form onSubmit={handleSave} className="mt-4 space-y-4 border-t border-subtle pt-4">
-          <p className="text-xs text-secondary">
-            와인 라벨 사진 자동 인식(OCR), 시음 적기·산지 추천, 보유 와인 AI 소믈리에 페어링에 사용됩니다. (완전 무서버 · 기기 로컬 보관)
+          <p className="text-xs leading-relaxed text-secondary">
+            라벨 자동 인식과 와인 추천에 사용됩니다. 입력한 키는 이 기기에만 안전하게 저장됩니다.
           </p>
-          <div className="rounded-xl border border-forest/25 bg-forest/[0.08] px-3.5 py-2.5 text-[11px] leading-relaxed text-secondary">
-            <strong className="text-primary">보안 안내:</strong> 입력한 API 키는{' '}
-            <strong className="text-primary">이 기기의 로컬 저장소에만 보관</strong>되며 Google
-            Drive(<code>wine_db.json</code>), Git 저장소, 공유 링크에는 절대 저장되지 않습니다.
-          </div>
 
-          {/* 1. Google Gemini API (라벨 OCR · 시음 적기 · 산지 · 소믈리에) */}
+          {/* 1. Gemini */}
           <div className="space-y-2.5 rounded-xl border border-subtle bg-elevated/45 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="text-xs font-bold text-primary">
-                1. Google Gemini API (라벨 OCR · 시음 적기 · 산지 · 소믈리에)
-              </span>
+              <span className="text-xs font-bold text-primary">Gemini</span>
               <a
                 href="https://aistudio.google.com/apikey"
                 target="_blank"
                 rel="noreferrer"
                 className="text-[11px] font-semibold text-forest underline"
               >
-                API 키 발급 →
+                키 발급 →
               </a>
             </div>
 
@@ -271,17 +250,17 @@ export function AiRecommendationSettingsCard({
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <label htmlFor="ai-gemini-model" className="block text-[11px] font-semibold text-secondary">
-                  Gemini 모델 (기본: {DEFAULT_GEMINI_MODEL})
+                  모델
                 </label>
                 <button
                   type="button"
                   disabled={fetchingModels || !draft.geminiApiKey.trim()}
                   onClick={() => void handleFetchModels()}
                   className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:border-forest hover:text-forest disabled:cursor-not-allowed disabled:opacity-50"
-                  title="Gemini API에서 현재 사용 가능한 최신 모델 목록을 무료로 불러옵니다"
+                  title="사용 가능한 모델 목록 불러오기"
                 >
                   <RefreshCw className={`h-3 w-3 ${fetchingModels ? 'animate-spin' : ''}`} />
-                  <span>{fetchingModels ? '불러오는 중...' : '최신 모델 불러오기'}</span>
+                  <span>{fetchingModels ? '불러오는 중...' : '목록 새로고침'}</span>
                 </button>
               </div>
 
@@ -305,7 +284,7 @@ export function AiRecommendationSettingsCard({
                 }}
                 className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
               >
-                <optgroup label="기본 권장 프리셋">
+                <optgroup label="추천 모델">
                   {GEMINI_MODEL_PRESETS.map((preset) => (
                     <option key={preset.value} value={preset.value}>
                       {preset.label}
@@ -313,7 +292,7 @@ export function AiRecommendationSettingsCard({
                   ))}
                 </optgroup>
                 {fetchedStandardModels.length > 0 && (
-                  <optgroup label="API에서 불러온 최신 모델">
+                  <optgroup label="불러온 모델">
                     {fetchedStandardModels.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
@@ -321,7 +300,7 @@ export function AiRecommendationSettingsCard({
                     ))}
                   </optgroup>
                 )}
-                <option value="__custom__">직접 모델 ID 입력...</option>
+                <option value="__custom__">직접 입력...</option>
               </select>
 
               {(customModelMode || !knownSelectModelIds.has(draft.geminiModel)) && (
@@ -349,31 +328,29 @@ export function AiRecommendationSettingsCard({
               )}
               {!modelsFetchNotice && cachedModelsPayload && (
                 <p className="text-[11px] text-secondary">
-                  최근 동기화: {new Date(cachedModelsPayload.fetchedAt).toLocaleString('ko-KR')} (24시간 캐시)
+                  마지막 확인: {new Date(cachedModelsPayload.fetchedAt).toLocaleString('ko-KR')}
                 </p>
               )}
             </div>
           </div>
 
-          {/* 2. 라벨 사진 검색 API (Serper.dev) */}
+          {/* 2. 라벨 사진 검색 (선택) */}
           <div className="space-y-2 rounded-xl border border-subtle bg-elevated/45 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="text-xs font-bold text-primary">
-                2. 라벨 사진 검색 API (Serper.dev · 선택)
-              </span>
+              <span className="text-xs font-bold text-primary">라벨 사진 검색 (선택)</span>
               <a
                 href="https://serper.dev/"
                 target="_blank"
                 rel="noreferrer"
                 className="text-[11px] font-semibold text-forest underline"
               >
-                API 키 발급 →
+                키 발급 →
               </a>
             </div>
 
             <div className="space-y-1">
               <label htmlFor="ai-serper-key" className="block text-[11px] font-semibold text-secondary">
-                Serper.dev API 키 (Google 이미지 검색 · 2,500회 무료)
+                Serper API 키
               </label>
               <div className="relative">
                 <input
@@ -386,7 +363,7 @@ export function AiRecommendationSettingsCard({
                     setDraft((p) => ({ ...p, serperApiKey: e.target.value }));
                     setTestResult(null);
                   }}
-                  placeholder="Serper X-API-KEY"
+                  placeholder="API 키 입력"
                   className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
                 />
                 <button
@@ -401,11 +378,11 @@ export function AiRecommendationSettingsCard({
             </div>
 
             <p className="text-[11px] text-secondary">
-              비워 두면 시음 적기·산지·색상만 Gemini로 추천받고, 라벨 사진은 직접 촬영·붙여넣기로 등록할 수 있습니다.
+              미입력 시 사진은 직접 촬영하거나 앨범에서 등록할 수 있습니다.
             </p>
           </div>
 
-          {/* 연결 테스트 결과 */}
+          {/* 연결 확인 결과 */}
           {testResult && (
             <div className="space-y-1.5 rounded-xl border border-subtle bg-elevated/60 p-3 text-xs">
               {testResult.gemini && (
@@ -445,7 +422,7 @@ export function AiRecommendationSettingsCard({
               className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-forest-hover"
             >
               <Save className="h-3.5 w-3.5" />
-              <span>설정 저장</span>
+              <span>저장</span>
             </button>
             <button
               type="button"
@@ -454,7 +431,7 @@ export function AiRecommendationSettingsCard({
               className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:border-forest hover:text-forest disabled:opacity-50"
             >
               <FlaskConical className="h-3.5 w-3.5" />
-              <span>{testing ? '테스트 중...' : '연결 테스트'}</span>
+              <span>{testing ? '확인 중...' : '연결 확인'}</span>
             </button>
             {anyReady && (
               <button
@@ -463,7 +440,7 @@ export function AiRecommendationSettingsCard({
                 className="ml-auto inline-flex items-center gap-1 rounded-xl border border-status-danger/35 bg-surface px-3 py-2 text-xs font-semibold text-status-danger hover:bg-status-danger hover:text-white"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>키 삭제</span>
+                <span>삭제</span>
               </button>
             )}
           </div>

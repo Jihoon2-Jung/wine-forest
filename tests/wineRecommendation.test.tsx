@@ -279,36 +279,35 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     ).rejects.toBeInstanceOf(ImageDownloadCorsError);
   });
 
-  it('renders AiRecommendationSettingsCard with gemini-helium default, Serper.dev key input, and connection test', async () => {
+  it('renders AiRecommendationSettingsCard as 소믈리에 with gemini-helium default, Serper key input, and connection check', async () => {
     vi.spyOn(recommendationService, 'testAiConfigConnection').mockResolvedValueOnce({
-      gemini: { ok: true, message: 'Gemini 연결 성공 (gemini-helium)' },
-      imageSearch: { ok: true, message: 'Serper.dev 연결 성공 (이미지 후보 확인됨)' },
+      gemini: { ok: true, message: 'Gemini 연결됨 (gemini-helium)' },
+      imageSearch: { ok: true, message: '사진 검색 연결됨' },
     });
 
     render(<AiRecommendationSettingsCard defaultOpen />);
 
+    expect(screen.getByRole('heading', { name: '소믈리에' })).toBeInTheDocument();
     const modelSelect = screen.getByLabelText('Gemini 모델 선택') as HTMLSelectElement;
     expect(modelSelect.value).toBe('gemini-helium');
 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaTestGemini' },
     });
-    fireEvent.change(screen.getByLabelText('Serper.dev API 키 (Google 이미지 검색 · 2,500회 무료)'), {
+    fireEvent.change(screen.getByLabelText('Serper API 키'), {
       target: { value: 'serper-demo-key' },
     });
 
-    fireEvent.click(screen.getByText('설정 저장'));
+    fireEvent.click(screen.getByText('저장'));
     const saved = loadAiConfig();
     expect(saved.geminiApiKey).toBe('AIzaTestGemini');
     expect(saved.serperApiKey).toBe('serper-demo-key');
 
-    fireEvent.click(screen.getByText('연결 테스트'));
+    fireEvent.click(screen.getByText('연결 확인'));
     await waitFor(() =>
-      expect(screen.getByText('Gemini 연결 성공 (gemini-helium)')).toBeInTheDocument(),
+      expect(screen.getByText('Gemini 연결됨 (gemini-helium)')).toBeInTheDocument(),
     );
-    expect(
-      screen.getByText('Serper.dev 연결 성공 (이미지 후보 확인됨)'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('사진 검색 연결됨')).toBeInTheDocument();
   });
 
   it('auto-fills origin, color, drinking window in QuickAddModal, supports revert, and uploads selected photo only on submit', async () => {
@@ -373,10 +372,10 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
 
       fireEvent.change(screen.getByLabelText('와인명 *'), { target: { value: 'Opus One' } });
       fireEvent.change(screen.getByLabelText('빈티지 *'), { target: { value: '2018' } });
-      fireEvent.click(screen.getByText('AI 사진 · 적기 · 산지 추천'));
+      fireEvent.click(screen.getByText('소믈리에 자동 채우기'));
 
       await waitFor(() =>
-        expect(screen.getByText(/AI 시음 적기:/)).toBeInTheDocument(),
+        expect(screen.getByText(/추천 음용 적기:/)).toBeInTheDocument(),
       );
       expect(recSpy).toHaveBeenCalledTimes(1);
       expect(imgSearchSpy).toHaveBeenCalledTimes(1);
@@ -419,7 +418,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     }
   });
 
-  it('places 누적 지출 기준일 directly above 로컬 캐시 초기화, collapsed by default with title only, and expands on click', async () => {
+  it('places 소믈리에 near top and 지출 집계 시작일 directly above 이 기기 데이터 초기화, collapsed by default', async () => {
     const demoDb = createDemoDatabase();
     const fetchBackupsSpy = vi.fn(async () => undefined);
     const origFetchBackups = useWineStore.getState().fetchBackups;
@@ -434,28 +433,30 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     try {
       const { container } = render(<SettingsPage />);
 
-      // 섹션 순서 검증: AI 추천 설정 -> 누적 지출 기준일 -> 로컬 캐시 초기화
+      // 섹션 순서 검증: 로컬 모드 -> 소믈리에 ... -> 지출 집계 시작일 -> 이 기기 데이터 초기화
       const headings = Array.from(container.querySelectorAll('section h3')).map(
         (el) => el.textContent?.trim() ?? '',
       );
-      const aiIdx = headings.findIndex((t) => t.includes('AI 와인 추천 설정'));
-      const trackingIdx = headings.findIndex((t) => t.includes('누적 지출 기준일'));
-      const resetIdx = headings.findIndex((t) => t.includes('로컬 캐시 초기화'));
-      expect(aiIdx).toBeGreaterThan(-1);
-      expect(trackingIdx).toBe(aiIdx + 1);
+      const syncIdx = headings.findIndex((t) => t.includes('로컬 모드'));
+      const sommelierIdx = headings.findIndex((t) => t === '소믈리에');
+      const trackingIdx = headings.findIndex((t) => t.includes('지출 집계 시작일'));
+      const resetIdx = headings.findIndex((t) => t.includes('이 기기 데이터 초기화'));
+      expect(syncIdx).toBe(0);
+      expect(sommelierIdx).toBe(1);
+      expect(trackingIdx).toBeGreaterThan(sommelierIdx);
       expect(resetIdx).toBe(trackingIdx + 1);
 
       // 기본 접힘 상태: 제목 버튼만 노출되고 날짜 입력칸·저장 버튼 숨김
-      const toggleBtn = screen.getByRole('button', { name: /누적 지출 기준일/ });
+      const toggleBtn = screen.getByRole('button', { name: /지출 집계 시작일/ });
       expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByLabelText('누적 지출 기준일')).not.toBeInTheDocument();
-      expect(screen.queryByText('기준일 저장')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('지출 집계 시작일')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: '저장' })).not.toBeInTheDocument();
 
       // 클릭하여 펼치면 입력칸과 저장 버튼 표시
       fireEvent.click(toggleBtn);
       expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
-      expect(screen.getByLabelText('누적 지출 기준일')).toBeInTheDocument();
-      expect(screen.getByText('기준일 저장')).toBeInTheDocument();
+      expect(screen.getByLabelText('지출 집계 시작일')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument();
       await waitFor(() => expect(fetchBackupsSpy).toHaveBeenCalled());
     } finally {
       useWineStore.setState({ fetchBackups: origFetchBackups });
@@ -480,7 +481,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
 
     const cfg = saveAiConfig({ geminiApiKey: 'native-gemini-key' });
     const testRes = await testAiConfigConnection(cfg);
-    expect(testRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-helium)' });
+    expect(testRes.gemini).toEqual({ ok: true, message: 'Gemini 연결됨 (gemini-helium)' });
     expect(fetchSpy).not.toHaveBeenCalled();
 
     expect(mockCap.httpGet).toHaveBeenCalledWith(
@@ -585,7 +586,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
         ),
       );
     const retryRes = await testAiConfigConnection(cfg);
-    expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결 성공 (gemini-helium)' });
+    expect(retryRes.gemini).toEqual({ ok: true, message: 'Gemini 연결됨 (gemini-helium)' });
   });
 
   it('builds editable image search query with non-duplicate producer and vintage toggle', () => {
@@ -621,10 +622,10 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
 
     render(<WineDetailSheet wineId={targetWine.id} onClose={onCloseDetail} />);
     fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
-    fireEvent.click(screen.getByText('AI 사진 추천'));
+    fireEvent.click(screen.getByText('웹에서 사진 찾기'));
 
     expect(searchSpy).not.toHaveBeenCalled();
-    expect(screen.getByText(/Serper\.dev API 키/)).toBeInTheDocument();
+    expect(screen.getByText(/설정 > 소믈리에/)).toBeInTheDocument();
     const settingsLink = screen.getByRole('link', { name: /설정으로 이동/ });
     expect(settingsLink).toHaveAttribute('href', '#/settings?section=ai');
     fireEvent.click(settingsLink);
@@ -687,9 +688,9 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
       render(<WineDetailSheet wineId={w2018.id} onClose={vi.fn()} />);
       fireEvent.click(screen.getByTitle('라벨 사진 촬영 또는 선택'));
 
-      // 전체 빈티지 덮어쓰기 범위 선택 후 AI 사진 추천 진입
+      // 전체 빈티지 덮어쓰기 범위 선택 후 웹에서 사진 찾기 진입
       fireEvent.click(screen.getByText(/같은 와인 전체 빈티지 덮어쓰기/));
-      fireEvent.click(screen.getByText('AI 사진 추천'));
+      fireEvent.click(screen.getByText('웹에서 사진 찾기'));
 
       await waitFor(() => expect(searchSpy).toHaveBeenCalledTimes(1));
       expect(searchSpy).toHaveBeenCalledWith(
@@ -722,7 +723,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
       fireEvent.click(screen.getByRole('button', { name: '이 사진으로 교체' }));
       await waitFor(() => expect(uploadSpy).toHaveBeenCalledTimes(2));
       await waitFor(() =>
-        expect(screen.queryByText('AI 라벨 사진 추천')).not.toBeInTheDocument(),
+        expect(screen.queryByText('라벨 사진 검색')).not.toBeInTheDocument(),
       );
 
       const updatedWines = useWineStore.getState().db!.wines;
@@ -861,10 +862,10 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaLiveFetchKey' },
     });
-    fireEvent.click(screen.getByRole('button', { name: /최신 모델 불러오기/ }));
+    fireEvent.click(screen.getByRole('button', { name: /목록 새로고침/ }));
 
     await waitFor(() =>
-      expect(screen.getByText(/최신 모델 2종을 불러왔습니다 \(고비용 상위 모델 1종 제외\)/)).toBeInTheDocument(),
+      expect(screen.getByText('모델 2종을 불러왔습니다.')).toBeInTheDocument(),
     );
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringContaining('/v1beta/models?pageSize=100'),
@@ -1262,10 +1263,10 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
         ],
       });
 
-    // 1) InventoryPage에 AI 소믈리에 버튼 노출 확인
+    // 1) InventoryPage에 소믈리에 버튼 노출 확인
     render(<InventoryPage />);
     const openBtn = screen.getByTitle(
-      '보유 중인 와인과 시음 적기를 바탕으로 오늘 마실 와인을 추천받습니다',
+      '보유 중인 와인 중 지금 마시기 좋은 와인을 추천받습니다',
     );
     expect(openBtn).toBeInTheDocument();
 

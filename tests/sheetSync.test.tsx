@@ -216,7 +216,7 @@ describe('Google Sheet In-Stock Export & Auto-Sync (Gemini Skills / NotebookLM)'
     expect(sheetSpy).not.toHaveBeenCalled();
   });
 
-  it('renders Google 시트 동기화 accordion collapsed by default in SettingsPage and supports manual sync & open link', async () => {
+  it('renders Google 시트 연동 accordion collapsed by default in SettingsPage and supports manual sync & open link', async () => {
     vi.spyOn(googleAuth, 'isTokenValid').mockReturnValue(true);
     vi.spyOn(googleAuth, 'isNativeAuth').mockReturnValue(false);
 
@@ -246,18 +246,18 @@ describe('Google Sheet In-Stock Export & Auto-Sync (Gemini Skills / NotebookLM)'
     try {
       render(<SettingsPage />);
 
-      const toggleBtn = screen.getByRole('button', { name: /Google 시트 동기화/ });
+      const toggleBtn = screen.getByRole('button', { name: /Google 시트 연동/ });
       expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByText('지금 시트 갱신')).not.toBeInTheDocument();
+      expect(screen.queryByText('지금 업데이트')).not.toBeInTheDocument();
 
       fireEvent.click(toggleBtn);
       expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
 
-      // 수동 갱신 버튼 클릭 -> 시트 동기화 후 [Google 시트 열기] 링크 노출
-      fireEvent.click(screen.getByText('지금 시트 갱신'));
+      // 수동 업데이트 버튼 클릭 -> 시트 동기화 후 [시트 열기] 링크 노출
+      fireEvent.click(screen.getByText('지금 업데이트'));
       await waitFor(() => expect(sheetSpy).toHaveBeenCalledTimes(1));
 
-      const openLink = await screen.findByRole('link', { name: /Google 시트 열기/ });
+      const openLink = await screen.findByRole('link', { name: /시트 열기/ });
       expect(openLink).toHaveAttribute(
         'href',
         'https://docs.google.com/spreadsheets/d/sheet-manual-1/edit',

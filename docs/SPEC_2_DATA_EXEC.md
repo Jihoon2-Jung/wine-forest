@@ -227,10 +227,10 @@ wine-forest/
 │   │   ├── wines/                  # WineGroupCard, WineDetailSheet, WineLabelReplaceSheet, WineSommelierSheet(보유 와인 페어링·오픈 추천), GrapeField(GrapeDisplayBadge·GrapeInputSection), BottleRow, FilterBar, QuickAddModal(라벨 Vision OCR 포함), QuickConsumeModal, ShareListModal
 │   │   ├── cellar/                 # AddLocationSheet(CapacityStepper 포함), ShelfCard, ShelfDetailDrawer, MoveBottlePicker, ShelfConfigModal (배치도는 CellarMapPage 통합)
 │   │   ├── history/                # HistoryCard (월별 타임라인·평점 정렬·더보기는 HistoryPage 통합)
-│   │   ├── settings/               # AiRecommendationSettingsCard (완전 무서버 BYOK Gemini · [최신 모델 불러오기] · Serper.dev 설정)
+│   │   ├── settings/               # AiRecommendationSettingsCard (설정 > 소믈리에: 로컬 저장 Gemini · [목록 새로고침] · Serper 라벨 사진 검색)
 │   │   └── stats/                  # KpiGrid, ColorDonutChart, RegionBarChart, GrapeBarChart, TrendChart, PriceDistChart
 │   ├── pages/
-│   │   ├── InventoryPage.tsx       # 탭 1 (기본 홈 + [AI 소믈리에] + [리스트 공유] 진입점)
+│   │   ├── InventoryPage.tsx       # 탭 1 (기본 홈 + [소믈리에] + [리스트 공유] 진입점)
 │   │   ├── CellarMapPage.tsx       # 탭 2 (물리적 수직 셀러 캐비닛 배치도)
 │   │   ├── HistoryPage.tsx         # 탭 3 (월별 타임라인 + 평점순 정렬 + 최근 50건 점진적 로딩)
 │   │   ├── StatsPage.tsx           # 탭 4 (React.lazy 분리 + 음용 적기 현황 카드)
@@ -285,7 +285,7 @@ wine-forest/
 │   ├── authAdapter.test.ts         # 웹 GIS 호환·네이티브 무음 복원·401 재시도·동시 갱신 dedupe 검증
 │   ├── auditFixes.test.tsx         # 전수 감사 회귀 검증(스키마·도메인·통계·동시성·복원·모달스택·프라이버시·스테일상태)
 │   ├── shareLink.test.tsx          # 무서버 공유 코덱·프라이버시 원천 제거·512KB/Zod 방어·만료·ShareListModal·SharedListPage 검증
-│   ├── wineRecommendation.test.tsx # BYOK aiConfig·Gemini Helium Grounding·/v1beta/models 동적 조회/캐시·라벨 Vision OCR·IN_STOCK AI 소믈리에·Serper.dev·CapacitorHttp/CORS·QuickAddModal·WineDetailSheet AI 라벨 교체·SettingsPage 기준일 접힘/순서 검증
+│   ├── wineRecommendation.test.tsx # 로컬 AI 설정·Gemini Helium Grounding·/v1beta/models 동적 조회/캐시·라벨 Vision OCR·IN_STOCK 소믈리에·Serper.dev·CapacitorHttp/CORS·QuickAddModal·WineDetailSheet 라벨 사진 검색·SettingsPage 소믈리에 상단 배치 및 지출 집계 시작일 접힘/순서 검증
 │   ├── photoLightbox.test.tsx      # PhotoLightbox 핀치/드래그/더블탭 줌·Ghost-Click 차단 검증
 │   ├── grapeSearch.test.tsx        # 포도 품종 사전·악센트 폴딩·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천 검증
 │   ├── sheetSync.test.tsx          # 보유 와인 Google 시트 16컬럼 CSV 생성·자동/수동 동기화 격리 검증

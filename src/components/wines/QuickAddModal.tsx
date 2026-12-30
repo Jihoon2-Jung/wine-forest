@@ -951,11 +951,11 @@ export function QuickAddModal() {
           </div>
         )}
 
-        {/* 0. 라벨 사진 Vision OCR 원클릭 자동 입력 */}
+        {/* 0. 라벨 사진 원클릭 자동 입력 */}
         <div className="space-y-2 rounded-2xl border border-forest/30 bg-forest/[0.06] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-xs font-bold text-primary">라벨 사진으로 자동 입력 (Gemini Vision)</p>
+              <p className="text-xs font-bold text-primary">라벨 스캔으로 자동 입력</p>
               <p className="text-[11px] text-secondary">
                 병 라벨을 찍으면 와인명·빈티지·산지·품종·적기를 한 번에 채우고 사진도 자동 첨부합니다.
               </p>
@@ -1159,7 +1159,7 @@ export function QuickAddModal() {
               ) : (
                 <Sparkles className="h-3.5 w-3.5 text-gold" />
               )}
-              <span>{aiLoading ? 'AI 추천 검색 중...' : 'AI 사진 · 적기 · 산지 추천'}</span>
+              <span>{aiLoading ? '와인 정보 찾는 중...' : '소믈리에 자동 채우기'}</span>
             </button>
 
             <button
@@ -1177,8 +1177,7 @@ export function QuickAddModal() {
           {aiNeedsConfig && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] text-primary">
               <span>
-                설정에서 <strong>Gemini API 키</strong> 또는 <strong>Serper.dev API 키</strong>를 먼저
-                입력해 주세요.
+                <strong>설정 &gt; 소믈리에</strong>에서 키를 먼저 등록해 주세요.
               </span>
               <a
                 href="#/settings?section=ai"
@@ -1200,7 +1199,7 @@ export function QuickAddModal() {
             <div className="space-y-1.5 rounded-xl border border-forest/25 bg-surface px-3 py-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-bold text-forest">
-                  ✨ AI 시음 적기:{' '}
+                  ✨ 추천 음용 적기:{' '}
                   {aiRecommendation.drinkingWindowStart || aiRecommendation.drinkingWindowEnd
                     ? `${aiRecommendation.drinkingWindowStart ?? ''}~${aiRecommendation.drinkingWindowEnd ?? ''}`
                     : '정보 없음'}
