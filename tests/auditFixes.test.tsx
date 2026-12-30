@@ -457,7 +457,7 @@ describe('Full Audit Regression Suite — Store, Sync & UI Safety', () => {
   it('shows dismissible fallback overlay in PhotoLightbox when photo URL is unavailable offline', () => {
     const onClose = vi.fn();
     render(<PhotoLightbox fileId="missing-offline-file" onClose={onClose} />);
-    expect(screen.getByText(/오프라인\/재인증 필요 상태/)).toBeInTheDocument();
+    expect(screen.getByText(/네트워크 연결이나 로그인 상태를 확인해 주세요/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '사진 닫기' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });

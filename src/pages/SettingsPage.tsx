@@ -7,7 +7,6 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
-  FlaskConical,
   HardDrive,
   History,
   Images,
@@ -16,6 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Smartphone,
   Sparkles,
   Trash2,
   Upload,
@@ -164,7 +164,7 @@ export function SettingsPage() {
         },
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '유효하지 않은 JSON 형식입니다.';
+      const msg = err instanceof Error ? err.message : '올바른 백업 파일 형식이 아닙니다.';
       showToast(`가져오기 실패: ${msg}`, 'error');
     }
   };
@@ -248,25 +248,29 @@ export function SettingsPage() {
     });
   };
 
+  const aiHash = typeof window !== 'undefined' ? window.location.hash : '';
+  const aiDefaultOpen = aiHash.includes('section=ai');
+  const aiAdvancedDefaultOpen = aiDefaultOpen && aiHash.includes('advanced=1');
+
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <div className="rounded-2xl border border-subtle bg-surface px-4 py-3.5 shadow-card">
-        <h2 className="text-base font-bold text-primary">설정</h2>
-        <p className="text-xs text-secondary">동기화, 소믈리에, 백업 및 셀러 환경 관리</p>
+      <div className="px-1 pt-0.5">
+        <h2 className="text-lg font-bold tracking-tight text-primary">설정</h2>
+        <p className="mt-0.5 text-xs text-secondary">동기화, 소믈리에, 백업 및 셀러 환경 관리</p>
       </div>
 
       {/* 그룹 1: 계정 · 동기화 */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <p className="px-1 text-[11px] font-bold tracking-wide text-secondary">계정 · 동기화</p>
 
         {/* 1. 저장소 모드 & 동기화 상태 */}
-        <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-5 shadow-card">
+        <section className="space-y-4 rounded-2xl border border-subtle bg-surface p-4 shadow-card sm:p-5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               {storageMode === 'google_drive' ? (
                 <Cloud className="h-5 w-5 shrink-0 text-forest" />
               ) : (
-                <FlaskConical className="h-5 w-5 shrink-0 text-gold" />
+                <Smartphone className="h-5 w-5 shrink-0 text-gold" />
               )}
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-primary">
@@ -350,8 +354,8 @@ export function SettingsPage() {
                 {storageMode === 'google_drive'
                   ? '로컬 모드로 전환'
                   : clientIdReady
-                    ? 'Google Drive 모드로 전환'
-                    : 'Google Drive (연결 미설정)'}
+                    ? 'Google Drive로 전환'
+                    : 'Google Drive (연결 불가)'}
               </span>
             </button>
           </div>
@@ -359,509 +363,523 @@ export function SettingsPage() {
       </div>
 
       {/* 그룹 2: 셀러 · 소믈리에 */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <p className="px-1 text-[11px] font-bold tracking-wide text-secondary">셀러 · 소믈리에</p>
 
-        {/* 2. 소믈리에 (기본 접힘) */}
-        <AiRecommendationSettingsCard
-          defaultOpen={typeof window !== 'undefined' && window.location.hash.includes('section=ai')}
-        />
+        <div className="divide-y divide-subtle overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+          {/* 2. 소믈리에 (기본 접힘) */}
+          <AiRecommendationSettingsCard
+            embedded
+            defaultOpen={aiDefaultOpen}
+            defaultOpenAdvanced={aiAdvancedDefaultOpen}
+          />
 
-        {/* 3. 기본 보관 위치 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setDefaultLocationExpanded((v) => !v)}
-            aria-expanded={defaultLocationExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <MapPin className="h-4 w-4 text-forest" />
-                <span>기본 보관 위치</span>
-              </h3>
-              <span className="rounded-full bg-forest/10 px-2 py-0.5 text-[10px] font-bold text-forest">
-                {effectiveDefaultLocationId
-                  ? (sortedLocations.find((l) => l.id === effectiveDefaultLocationId)?.displayName ??
-                    '거실')
-                  : '미지정'}
-              </span>
-            </div>
-            {defaultLocationExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
-            )}
-          </button>
-
-          {defaultLocationExpanded && (
-            <div className="mt-4 space-y-3 border-t border-subtle pt-4">
-              <p className="text-xs text-secondary">
-                새 와인을 추가할 때 기본으로 선택되는 위치입니다.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="기본 보관 위치"
-                  value={selectedDefaultLocationId}
-                  onChange={(e) => setSelectedDefaultLocationId(e.target.value)}
-                  className="min-w-[180px] flex-1 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary focus:border-forest focus:outline-none sm:flex-none"
-                >
-                  <option value="">미지정</option>
-                  {Object.entries(
-                    sortedLocations.reduce<Record<string, typeof sortedLocations>>((acc, loc) => {
-                      if (!acc[loc.zone]) acc[loc.zone] = [];
-                      acc[loc.zone].push(loc);
-                      return acc;
-                    }, {}),
-                  ).map(([zone, locs]) => (
-                    <optgroup key={zone} label={zone}>
-                      {locs.map((loc) => (
-                        <option key={loc.id} value={loc.id}>
-                          {loc.displayName}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={actionBusy || selectedDefaultLocationId === effectiveDefaultLocationId}
-                  onClick={() =>
-                    void runAction(() =>
-                      updateDefaultIntakeLocation(
-                        selectedDefaultLocationId === '' ? null : selectedDefaultLocationId,
-                      ),
-                    )
-                  }
-                  className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  저장
-                </button>
+          {/* 3. 기본 보관 위치 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setDefaultLocationExpanded((v) => !v)}
+              aria-expanded={defaultLocationExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <MapPin className="h-4 w-4 text-forest" />
+                  <span>기본 보관 위치</span>
+                </h3>
+                <span className="rounded-full bg-forest/10 px-2 py-0.5 text-[10px] font-bold text-forest">
+                  {effectiveDefaultLocationId
+                    ? (sortedLocations.find((l) => l.id === effectiveDefaultLocationId)
+                        ?.displayName ?? '거실')
+                    : '미지정'}
+                </span>
               </div>
-            </div>
-          )}
-        </section>
+              {defaultLocationExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+              )}
+            </button>
 
-        {/* 4. 음용 적기 자동 채우기 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setDrinkingWindowExpanded((v) => !v)}
-            aria-expanded={drinkingWindowExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <Sparkles className="h-4 w-4 text-forest" />
-                <span>음용 적기 자동 채우기</span>
-              </h3>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
-                  missingDrinkingWindowCount > 0
-                    ? 'bg-forest/10 text-forest'
-                    : 'bg-elevated text-secondary'
-                }`}
-              >
-                {missingDrinkingWindowCount > 0 ? `미입력 ${missingDrinkingWindowCount}종` : '완료'}
-              </span>
-            </div>
-            {drinkingWindowExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+            {defaultLocationExpanded && (
+              <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+                <p className="text-xs text-secondary">
+                  새 와인을 추가할 때 기본으로 선택되는 위치입니다.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="기본 보관 위치"
+                    value={selectedDefaultLocationId}
+                    onChange={(e) => setSelectedDefaultLocationId(e.target.value)}
+                    className="min-w-[180px] flex-1 rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-bold text-primary focus:border-forest focus:outline-none sm:flex-none"
+                  >
+                    <option value="">미지정</option>
+                    {Object.entries(
+                      sortedLocations.reduce<Record<string, typeof sortedLocations>>((acc, loc) => {
+                        if (!acc[loc.zone]) acc[loc.zone] = [];
+                        acc[loc.zone].push(loc);
+                        return acc;
+                      }, {}),
+                    ).map(([zone, locs]) => (
+                      <optgroup key={zone} label={zone}>
+                        {locs.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.displayName}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={actionBusy || selectedDefaultLocationId === effectiveDefaultLocationId}
+                    onClick={() =>
+                      void runAction(() =>
+                        updateDefaultIntakeLocation(
+                          selectedDefaultLocationId === '' ? null : selectedDefaultLocationId,
+                        ),
+                      )
+                    }
+                    className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    저장
+                  </button>
+                </div>
+              </div>
             )}
-          </button>
+          </section>
 
-          {drinkingWindowExpanded && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
-              <p className="text-xs text-secondary tabular-nums">
-                적기가 비어 있는 와인({missingDrinkingWindowCount}종)의 추천 시음 기간을 한 번에 채웁니다. 직접 입력한 값은 유지됩니다.
-              </p>
-              <button
-                type="button"
-                disabled={missingDrinkingWindowCount === 0}
-                onClick={() =>
-                  setConfirmDialog({
-                    title: '음용 적기 자동 채우기',
-                    message: `적기가 비어 있는 ${missingDrinkingWindowCount}종 와인의 추천 시음 기간을 한 번에 채울까요?\n(직접 입력한 와인은 유지됩니다.)`,
-                    confirmLabel: '자동 채우기',
-                    tone: 'primary',
-                    onConfirm: async () => {
-                      await autoFillMissingDrinkingWindows();
-                    },
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>
+          {/* 4. 음용 적기 자동 채우기 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setDrinkingWindowExpanded((v) => !v)}
+              aria-expanded={drinkingWindowExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <Sparkles className="h-4 w-4 text-forest" />
+                  <span>음용 적기 자동 채우기</span>
+                </h3>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                    missingDrinkingWindowCount > 0
+                      ? 'bg-forest/10 text-forest'
+                      : 'bg-elevated text-secondary'
+                  }`}
+                >
                   {missingDrinkingWindowCount > 0
-                    ? `미입력 ${missingDrinkingWindowCount}종 채우기`
+                    ? `미입력 ${missingDrinkingWindowCount}종`
                     : '완료'}
                 </span>
-              </button>
-            </div>
-          )}
-        </section>
+              </div>
+              {drinkingWindowExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+              )}
+            </button>
+
+            {drinkingWindowExpanded && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-subtle pt-4">
+                <p className="text-xs text-secondary tabular-nums">
+                  적기가 비어 있는 와인({missingDrinkingWindowCount}종)의 추천 시음 기간을 한 번에
+                  채웁니다. 직접 입력한 값은 유지됩니다.
+                </p>
+                <button
+                  type="button"
+                  disabled={missingDrinkingWindowCount === 0}
+                  onClick={() =>
+                    setConfirmDialog({
+                      title: '음용 적기 자동 채우기',
+                      message: `적기가 비어 있는 ${missingDrinkingWindowCount}종 와인의 추천 시음 기간을 한 번에 채울까요?\n(직접 입력한 와인은 유지됩니다.)`,
+                      confirmLabel: '자동 채우기',
+                      tone: 'primary',
+                      onConfirm: async () => {
+                        await autoFillMissingDrinkingWindows();
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    {missingDrinkingWindowCount > 0
+                      ? `미입력 ${missingDrinkingWindowCount}종 채우기`
+                      : '완료'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
       {/* 그룹 3: 데이터 관리 */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         <p className="px-1 text-[11px] font-bold tracking-wide text-secondary">데이터 관리</p>
 
-        {/* 5. Google 시트 연동 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setSheetSyncExpanded((v) => !v)}
-            aria-expanded={sheetSyncExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <FileSpreadsheet className="h-4 w-4 text-forest" />
-                <span>Google 시트 연동</span>
-              </h3>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                  sheetSyncing
-                    ? 'bg-forest/15 text-forest'
-                    : sheetAutoSync
-                      ? 'bg-status-ok/15 text-status-ok'
-                      : 'bg-elevated text-secondary'
-                }`}
-              >
-                {sheetSyncing ? '업데이트 중...' : sheetAutoSync ? '자동' : '수동'}
-              </span>
-            </div>
-            {sheetSyncExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
-            )}
-          </button>
-
-          {sheetSyncExpanded && (
-            <div className="mt-4 space-y-3 border-t border-subtle pt-4">
-              <p className="text-xs leading-relaxed text-secondary">
-                보유 중인 와인 목록을 Google 시트에 자동 정리합니다.
-              </p>
-
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs font-semibold text-primary">
-                <div>
-                  <span className="block">재고 변경 시 자동 업데이트</span>
-                  <span className="mt-0.5 block text-[11px] font-normal text-secondary">
-                    와인을 추가·소비·수정하면 시트도 함께 업데이트됩니다.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={sheetAutoSync}
-                  onChange={(e) => setSheetAutoSync(e.target.checked)}
-                  className="h-4 w-4 shrink-0 rounded accent-forest"
-                />
-              </label>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={sheetSyncing || storageMode !== 'google_drive'}
-                  onClick={() => void syncInStockSheetNow({ silent: false })}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+        <div className="divide-y divide-subtle overflow-hidden rounded-2xl border border-subtle bg-surface shadow-card">
+          {/* 5. Google 시트 연동 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setSheetSyncExpanded((v) => !v)}
+              aria-expanded={sheetSyncExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <FileSpreadsheet className="h-4 w-4 text-forest" />
+                  <span>Google 시트 연동</span>
+                </h3>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    sheetSyncing
+                      ? 'bg-forest/15 text-forest'
+                      : sheetAutoSync
+                        ? 'bg-status-ok/15 text-status-ok'
+                        : 'bg-elevated text-secondary'
+                  }`}
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${sheetSyncing ? 'animate-spin' : ''}`} />
-                  <span>{sheetSyncing ? '업데이트 중...' : '지금 업데이트'}</span>
-                </button>
+                  {sheetSyncing ? '업데이트 중...' : sheetAutoSync ? '자동' : '수동'}
+                </span>
+              </div>
+              {sheetSyncExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+              )}
+            </button>
 
-                {sheetWebViewUrl && (
-                  <a
-                    href={sheetWebViewUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest hover:text-forest"
+            {sheetSyncExpanded && (
+              <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+                <p className="text-xs leading-relaxed text-secondary">
+                  보유 중인 와인 목록을 Google 시트에 자동 정리합니다.
+                </p>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-subtle bg-elevated/60 px-3.5 py-2.5 text-xs font-semibold text-primary">
+                  <div>
+                    <span className="block">재고 변경 시 자동 업데이트</span>
+                    <span className="mt-0.5 block text-[11px] font-normal text-secondary">
+                      와인을 추가·소비·수정하면 시트도 함께 업데이트됩니다.
+                    </span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={sheetAutoSync}
+                    onChange={(e) => setSheetAutoSync(e.target.checked)}
+                    className="h-4 w-4 shrink-0 rounded accent-forest"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={sheetSyncing || storageMode !== 'google_drive'}
+                    onClick={() => void syncInStockSheetNow({ silent: false })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <ExternalLink className="h-3.5 w-3.5 text-forest" />
-                    <span>시트 열기</span>
-                  </a>
+                    <RefreshCw className={`h-3.5 w-3.5 ${sheetSyncing ? 'animate-spin' : ''}`} />
+                    <span>{sheetSyncing ? '업데이트 중...' : '지금 업데이트'}</span>
+                  </button>
+
+                  {sheetWebViewUrl && (
+                    <a
+                      href={sheetWebViewUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest hover:text-forest"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-forest" />
+                      <span>시트 열기</span>
+                    </a>
+                  )}
+                </div>
+
+                {storageMode !== 'google_drive' && (
+                  <p className="text-[11px] text-secondary">
+                    로컬 모드에서는 Google 시트를 연동할 수 없습니다. Google Drive 모드에서 이용해
+                    주세요.
+                  </p>
+                )}
+                {sheetLastSyncedAt && (
+                  <p className="text-[11px] text-secondary tabular-nums">
+                    마지막 업데이트: {new Date(sheetLastSyncedAt).toLocaleString('ko-KR')}
+                  </p>
+                )}
+                {sheetSyncError && (
+                  <p className="rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] font-medium text-primary">
+                    최근 업데이트 실패: {sheetSyncError}
+                  </p>
                 )}
               </div>
-
-              {storageMode !== 'google_drive' && (
-                <p className="text-[11px] text-secondary">
-                  로컬 모드에서는 Google 시트를 연동할 수 없습니다. Google Drive 모드에서 이용해 주세요.
-                </p>
-              )}
-              {sheetLastSyncedAt && (
-                <p className="text-[11px] text-secondary tabular-nums">
-                  마지막 업데이트: {new Date(sheetLastSyncedAt).toLocaleString('ko-KR')}
-                </p>
-              )}
-              {sheetSyncError && (
-                <p className="rounded-xl border border-status-warn/35 bg-status-warn/10 px-3 py-2 text-[11px] font-medium text-primary">
-                  최근 업데이트 실패: {sheetSyncError}
-                </p>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* 6. 백업 및 복원 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setBackupExpanded((v) => !v)}
-            aria-expanded={backupExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <History className="h-4 w-4 text-forest" />
-                <span>백업 및 복원</span>
-              </h3>
-              <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold text-secondary">
-                주간 자동
-              </span>
-            </div>
-            {backupExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
             )}
-          </button>
+          </section>
 
-          {backupExpanded && (
-            <div className="mt-4 space-y-3.5 border-t border-subtle pt-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-secondary tabular-nums">
-                  마지막 백업:{' '}
-                  {db.metadata.lastBackupAt
-                    ? new Date(db.metadata.lastBackupAt).toLocaleString('ko-KR')
-                    : '아직 없음'}
-                </p>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() => void runAction(fetchBackups)}
-                    className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-secondary hover:text-primary disabled:opacity-50"
-                  >
-                    새로고침
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() => void runAction(createManualBackup)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    <span>지금 백업</span>
-                  </button>
-                </div>
-              </div>
-
-              {isLoadingBackups ? (
-                <div className="py-6 text-center text-xs text-secondary">백업 목록을 불러오는 중...</div>
-              ) : storageMode === 'google_drive' && !tokenActive && !nativeAutoRefreshReady ? (
-                <div className="flex flex-col items-center gap-2.5 rounded-xl border border-status-warn/35 bg-status-warn/10 px-4 py-5 text-center">
-                  <p className="text-xs font-semibold text-primary">
-                    다시 로그인하면 드라이브 백업 목록을 불러올 수 있습니다.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={actionBusy}
-                    onClick={() =>
-                      void runAction(async () => {
-                        await reauthenticateAndSync();
-                        await fetchBackups();
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    <span>다시 로그인 후 불러오기</span>
-                  </button>
-                </div>
-              ) : backups.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-subtle py-6 text-center text-xs text-secondary">
-                  저장된 백업이 없습니다.
-                </div>
-              ) : (
-                <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
-                  {backups.map((b) => (
-                    <div
-                      key={b.fileId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-bold text-primary">{b.name}</div>
-                        <div className="text-[11px] text-secondary tabular-nums">
-                          {b.createdTime ? new Date(b.createdTime).toLocaleString('ko-KR') : ''}
-                          {b.sizeBytes ? ` · ${(b.sizeBytes / 1024).toFixed(1)} KB` : ''}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleRestore(b.fileId, b.name)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-bold text-forest hover:border-forest"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>복원</span>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-
-        {/* 7. 데이터 가져오기 · 내보내기 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setJsonExpanded((v) => !v)}
-            aria-expanded={jsonExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <Download className="h-4 w-4 text-forest" />
-                <span>데이터 가져오기 · 내보내기</span>
-              </h3>
-              {bulkLabelProgress && (
-                <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold text-forest tabular-nums">
-                  라벨 업로드 {bulkLabelProgress.current}/{bulkLabelProgress.total}
+          {/* 6. 백업 및 복원 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setBackupExpanded((v) => !v)}
+              aria-expanded={backupExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <History className="h-4 w-4 text-forest" />
+                  <span>백업 및 복원</span>
+                </h3>
+                <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold text-secondary">
+                  주간 자동
                 </span>
+              </div>
+              {backupExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
               )}
-            </div>
-            {jsonExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
-            )}
-          </button>
+            </button>
 
-          {jsonExpanded && (
-            <div className="mt-4 space-y-3 border-t border-subtle pt-4">
-              <p className="text-xs text-secondary">
-                셀러 데이터를 파일로 백업하거나 복원합니다.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={exportLocalJson}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest"
-                >
-                  <Download className="h-3.5 w-3.5 text-forest" />
-                  <span>데이터 내보내기</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-burgundy"
-                >
-                  <Upload className="h-3.5 w-3.5 text-burgundy" />
-                  <span>데이터 가져오기</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={Boolean(bulkLabelProgress)}
-                  onClick={() => labelsBundleInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest disabled:opacity-50"
-                >
-                  <Images className="h-3.5 w-3.5 text-forest" />
-                  <span>
-                    {bulkLabelProgress
-                      ? `라벨 업로드 중... (${bulkLabelProgress.current}/${bulkLabelProgress.total})`
-                      : '라벨 사진 일괄 등록'}
+            {backupExpanded && (
+              <div className="mt-4 space-y-3.5 border-t border-subtle pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-secondary tabular-nums">
+                    마지막 백업:{' '}
+                    {db.metadata.lastBackupAt
+                      ? new Date(db.metadata.lastBackupAt).toLocaleString('ko-KR')
+                      : '아직 없음'}
+                  </p>
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void runAction(fetchBackups)}
+                      className="rounded-xl border border-subtle bg-elevated px-3 py-2 text-xs font-semibold text-secondary hover:text-primary disabled:opacity-50"
+                    >
+                      새로고침
+                    </button>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void runAction(createManualBackup)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>지금 백업</span>
+                    </button>
+                  </div>
+                </div>
+
+                {isLoadingBackups ? (
+                  <div className="py-6 text-center text-xs text-secondary">
+                    백업 목록을 불러오는 중...
+                  </div>
+                ) : storageMode === 'google_drive' && !tokenActive && !nativeAutoRefreshReady ? (
+                  <div className="flex flex-col items-center gap-2.5 rounded-xl border border-status-warn/35 bg-status-warn/10 px-4 py-5 text-center">
+                    <p className="text-xs font-semibold text-primary">
+                      다시 로그인하면 드라이브 백업 목록을 불러올 수 있습니다.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() =>
+                        void runAction(async () => {
+                          await reauthenticateAndSync();
+                          await fetchBackups();
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:opacity-50"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      <span>다시 로그인 후 불러오기</span>
+                    </button>
+                  </div>
+                ) : backups.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-subtle py-6 text-center text-xs text-secondary">
+                    저장된 백업이 없습니다.
+                  </div>
+                ) : (
+                  <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+                    {backups.map((b) => (
+                      <div
+                        key={b.fileId}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-subtle bg-elevated/50 px-3.5 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-primary">{b.name}</div>
+                          <div className="text-[11px] text-secondary tabular-nums">
+                            {b.createdTime ? new Date(b.createdTime).toLocaleString('ko-KR') : ''}
+                            {b.sizeBytes ? ` · ${(b.sizeBytes / 1024).toFixed(1)} KB` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleRestore(b.fileId, b.name)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-subtle bg-surface px-2.5 py-1.5 text-xs font-bold text-forest hover:border-forest"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>복원</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* 7. 데이터 가져오기 · 내보내기 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setJsonExpanded((v) => !v)}
+              aria-expanded={jsonExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <Download className="h-4 w-4 text-forest" />
+                  <span>데이터 가져오기 · 내보내기</span>
+                </h3>
+                {bulkLabelProgress && (
+                  <span className="rounded-full bg-forest/15 px-2 py-0.5 text-[10px] font-bold text-forest tabular-nums">
+                    라벨 업로드 {bulkLabelProgress.current}/{bulkLabelProgress.total}
                   </span>
-                </button>
+                )}
               </div>
-              <p className="text-[11px] text-secondary">
-                검수 완료된 라벨 묶음 파일(JSON)을 선택하면 한 번에 등록됩니다.
-              </p>
-            </div>
-          )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json,text/plain,*/*"
-            className="hidden"
-            onChange={(e) => void handleImportFile(e)}
-          />
-          <input
-            ref={labelsBundleInputRef}
-            type="file"
-            accept=".json,application/json,text/plain,*/*"
-            className="hidden"
-            onChange={(e) => void handleImportLabelsBundle(e)}
-          />
-        </section>
-
-        {/* 8. 지출 집계 시작일 (기본 접힘) */}
-        <section className="rounded-2xl border border-subtle bg-surface p-5 shadow-card">
-          <button
-            type="button"
-            onClick={() => setTrackingDateExpanded((v) => !v)}
-            aria-expanded={trackingDateExpanded}
-            className="flex w-full items-center justify-between gap-2 text-left"
-          >
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
-                <CalendarRange className="h-4 w-4 text-forest" />
-                <span>지출 집계 시작일</span>
-              </h3>
-              <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold tabular-nums text-secondary">
-                {db.metadata.trackingSinceDate}
-              </span>
-            </div>
-            {trackingDateExpanded ? (
-              <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
-            )}
-          </button>
-
-          {trackingDateExpanded && (
-            <div className="mt-4 space-y-3 border-t border-subtle pt-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="date"
-                  aria-label="지출 집계 시작일"
-                  value={trackingDate}
-                  onChange={(e) => setTrackingDate(e.target.value)}
-                  className="min-w-0 max-w-full appearance-none rounded-xl border border-subtle bg-elevated px-3 py-2 text-left text-xs font-bold tabular-nums text-primary"
-                />
-                <button
-                  type="button"
-                  disabled={actionBusy || !isTrackingDateValid}
-                  onClick={() => void runAction(() => updateTrackingSinceDate(trackingDate, recalcAll))}
-                  className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  저장
-                </button>
-              </div>
-              {!isTrackingDateValid && (
-                <p className="text-[11px] font-semibold text-status-danger">
-                  유효한 날짜(YYYY-MM-DD)를 입력해 주세요.
-                </p>
+              {jsonExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
               )}
-              <label className="flex items-center gap-2 text-xs text-secondary">
-                <input
-                  type="checkbox"
-                  checked={recalcAll}
-                  onChange={(e) => setRecalcAll(e.target.checked)}
-                  className="accent-forest"
-                />
-                <span>기존 와인도 새 시작일 기준으로 다시 계산</span>
-              </label>
-            </div>
-          )}
-        </section>
+            </button>
+
+            {jsonExpanded && (
+              <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+                <p className="text-xs text-secondary">
+                  셀러 데이터를 파일로 백업하거나 복원합니다.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={exportLocalJson}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest"
+                  >
+                    <Download className="h-3.5 w-3.5 text-forest" />
+                    <span>데이터 내보내기</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-burgundy"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-burgundy" />
+                    <span>데이터 가져오기</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(bulkLabelProgress)}
+                    onClick={() => labelsBundleInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2 text-xs font-bold text-primary hover:border-forest disabled:opacity-50"
+                  >
+                    <Images className="h-3.5 w-3.5 text-forest" />
+                    <span>
+                      {bulkLabelProgress
+                        ? `라벨 업로드 중... (${bulkLabelProgress.current}/${bulkLabelProgress.total})`
+                        : '라벨 사진 일괄 등록'}
+                    </span>
+                  </button>
+                </div>
+                <p className="text-[11px] text-secondary">
+                  준비한 라벨 묶음 파일을 선택하면 한 번에 등록됩니다.
+                </p>
+              </div>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json,text/plain,*/*"
+              className="hidden"
+              onChange={(e) => void handleImportFile(e)}
+            />
+            <input
+              ref={labelsBundleInputRef}
+              type="file"
+              accept=".json,application/json,text/plain,*/*"
+              className="hidden"
+              onChange={(e) => void handleImportLabelsBundle(e)}
+            />
+          </section>
+
+          {/* 8. 지출 집계 시작일 (기본 접힘) */}
+          <section className="px-4 py-3.5 sm:px-5">
+            <button
+              type="button"
+              onClick={() => setTrackingDateExpanded((v) => !v)}
+              aria-expanded={trackingDateExpanded}
+              className="flex w-full items-center justify-between gap-2 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+                  <CalendarRange className="h-4 w-4 text-forest" />
+                  <span>지출 집계 시작일</span>
+                </h3>
+                <span className="rounded-full bg-elevated px-2 py-0.5 text-[10px] font-semibold tabular-nums text-secondary">
+                  {db.metadata.trackingSinceDate}
+                </span>
+              </div>
+              {trackingDateExpanded ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-secondary" />
+              )}
+            </button>
+
+            {trackingDateExpanded && (
+              <div className="mt-4 space-y-3 border-t border-subtle pt-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="지출 집계 시작일"
+                    value={trackingDate}
+                    onChange={(e) => setTrackingDate(e.target.value)}
+                    className="min-w-0 max-w-full appearance-none rounded-xl border border-subtle bg-elevated px-3 py-2 text-left text-xs font-bold tabular-nums text-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={actionBusy || !isTrackingDateValid}
+                    onClick={() =>
+                      void runAction(() => updateTrackingSinceDate(trackingDate, recalcAll))
+                    }
+                    className="rounded-xl bg-forest px-3.5 py-2 text-xs font-bold text-white hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    저장
+                  </button>
+                </div>
+                {!isTrackingDateValid && (
+                  <p className="text-[11px] font-semibold text-status-danger">
+                    유효한 날짜(YYYY-MM-DD)를 입력해 주세요.
+                  </p>
+                )}
+                <label className="flex items-center gap-2 text-xs text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={recalcAll}
+                    onChange={(e) => setRecalcAll(e.target.checked)}
+                    className="accent-forest"
+                  />
+                  <span>기존 와인도 새 시작일 기준으로 다시 계산</span>
+                </label>
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* 9. 이 기기 데이터 초기화 */}
-        <section className="flex items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-status-danger/5 p-4">
+        <section className="flex items-center justify-between gap-3 rounded-2xl border border-status-danger/30 bg-status-danger/5 px-4 py-3.5 sm:px-5">
           <div>
             <h3 className="text-xs font-bold text-status-danger">이 기기 데이터 초기화</h3>
             <p className="text-[11px] text-secondary">

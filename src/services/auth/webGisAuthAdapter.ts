@@ -66,7 +66,7 @@ export class WebGisAuthAdapter implements AuthAdapter {
   async ensureAccessToken(): Promise<string> {
     const token = this.getAccessToken();
     if (!token) {
-      throw new AuthRequiredError('구글 인증이 만료되었습니다. 1클릭 재인증을 진행해 주세요.');
+      throw new AuthRequiredError('로그인이 만료되었습니다. 다시 로그인해 주세요.');
     }
     return token;
   }
@@ -84,12 +84,12 @@ export class WebGisAuthAdapter implements AuthAdapter {
     const clientId = getGoogleClientId();
     if (!hasGoogleClientId()) {
       throw new Error(
-        'VITE_GOOGLE_CLIENT_ID가 설정되지 않았습니다. .env.local 또는 GitHub Secrets를 확인하거나 로컬 테스트 모드를 사용해 주세요.',
+        'Google 로그인을 사용할 수 없는 환경입니다. 로컬 모드로 사용해 주세요.',
       );
     }
     if (!isGisScriptLoaded() || !window.google?.accounts?.oauth2) {
       throw new Error(
-        'Google 인증 스크립트가 아직 로드되지 않았습니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
+        'Google 로그인 도구를 불러오는 중입니다. 네트워크 연결을 확인한 뒤 다시 시도해 주세요.',
       );
     }
     if (!this.tokenClient) {
@@ -106,7 +106,7 @@ export class WebGisAuthAdapter implements AuthAdapter {
 
           if (response.error || !response.access_token) {
             const err = new Error(
-              response.error_description || response.error || '구글 인증에 실패했습니다.',
+              response.error_description || response.error || 'Google 로그인에 실패했습니다.',
             );
             reject?.(err);
             return;
@@ -118,7 +118,7 @@ export class WebGisAuthAdapter implements AuthAdapter {
             this.invalidateToken();
             reject?.(
               new AuthRequiredError(
-                'Google Drive 접근 권한(drive.file)에 동의해야 셀러를 동기화할 수 있습니다. 다시 로그인하여 권한을 체크해 주세요.',
+                'Google Drive 접근 권한에 동의해야 셀러를 동기화할 수 있습니다. 다시 로그인하여 권한을 허용해 주세요.',
               ),
             );
             return;
@@ -141,10 +141,10 @@ export class WebGisAuthAdapter implements AuthAdapter {
 
           const message =
             error.type === 'popup_failed_to_open'
-              ? '브라우저 팝업이 차단되었습니다. 팝업 허용 후 [구글 재인증] 버튼을 다시 눌러 주세요. (iOS 홈 화면 앱에서 차단 시 Safari 브라우저에서 열어 주세요.)'
+              ? '브라우저 팝업이 차단되었습니다. 팝업 허용 후 [다시 로그인] 버튼을 눌러 주세요. (iOS 홈 화면 앱에서 차단 시 Safari에서 열어 주세요.)'
               : error.type === 'popup_closed'
-                ? '구글 로그인 창이 닫혔습니다.'
-                : error.message || '구글 로그인 중 오류가 발생했습니다.';
+                ? 'Google 로그인 창이 닫혔습니다.'
+                : error.message || 'Google 로그인 중 오류가 발생했습니다.';
           reject?.(new Error(message));
         },
       });

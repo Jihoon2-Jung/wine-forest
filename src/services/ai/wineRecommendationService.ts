@@ -54,7 +54,7 @@ export interface WineImageCandidate {
 }
 
 export class ImageDownloadCorsError extends Error {
-  constructor(message = '브라우저 보안 정책(CORS)으로 원본 이미지를 직접 가져올 수 없습니다.') {
+  constructor(message = '이 사진은 사이트 제한으로 바로 가져올 수 없습니다.') {
     super(message);
     this.name = 'ImageDownloadCorsError';
   }

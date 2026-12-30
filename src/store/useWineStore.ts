@@ -713,7 +713,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       }
       if (err instanceof AuthRequiredError) {
         set({ syncStatus: 'auth_required', syncError: err.message });
-        get().showToast('인증이 만료되었습니다. 상단 배지를 눌러 1클릭 재인증 후 동기화하세요.', 'warning');
+        get().showToast('로그인이 만료되었습니다. 상단 [다시 로그인]을 눌러 저장해 주세요.', 'warning');
         return 'queued_local';
       }
       const msg = err instanceof Error ? err.message : '동기화 중 오류가 발생했습니다.';
@@ -1049,7 +1049,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         } catch (err) {
           if (err instanceof AuthRequiredError) {
             set({ syncStatus: 'auth_required', syncError: err.message });
-            get().showToast('구글 재인증 후 다시 시도해 주세요.', 'warning');
+            get().showToast('다시 로그인한 뒤 시도해 주세요.', 'warning');
           } else {
             const msg = err instanceof Error ? err.message : '원격 데이터 로드 실패';
             set({ syncStatus: 'error', syncError: msg });
@@ -1096,7 +1096,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         } catch (err) {
           if (err instanceof AuthRequiredError) {
             set({ storageMode: 'local_test', syncStatus: 'auth_required', syncError: err.message });
-            get().showToast('구글 재인증 후 다시 시도해 주세요.', 'warning');
+            get().showToast('다시 로그인한 뒤 시도해 주세요.', 'warning');
           } else {
             const msg = err instanceof Error ? err.message : 'Drive 덮어쓰기 실패';
             set({ storageMode: 'local_test', syncStatus: 'error', syncError: msg });
@@ -1220,7 +1220,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           await persistLocalCache({ authUserEmail: nextEmail });
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '구글 재인증에 실패했습니다.';
+        const msg = err instanceof Error ? err.message : '다시 로그인하지 못했습니다.';
         get().showToast(msg, 'error');
         return;
       }
@@ -1228,7 +1228,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       const afterAuth = get();
       if (afterAuth.conflict) {
         set({ syncStatus: 'conflict' });
-        get().showToast('구글 재인증 완료. 충돌 해결 방식을 다시 선택해 주세요.', 'info');
+        get().showToast('다시 로그인했습니다. 충돌 해결 방식을 선택해 주세요.', 'info');
         return;
       }
       if (afterAuth.hasUnsyncedChanges && afterAuth.db) {
@@ -1244,14 +1244,14 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       if (state.storageMode === 'local_test') {
         set({ syncStatus: 'synced' });
         if (!silent) {
-          get().showToast('로컬 테스트 모드는 모든 변경이 즉시 저장됩니다.', 'info');
+          get().showToast('로컬 모드는 모든 변경이 이 기기에 즉시 저장됩니다.', 'info');
         }
         return;
       }
       if (!isNativeAuth() && !isTokenValid()) {
         set({ syncStatus: 'auth_required' });
         if (!silent) {
-          get().showToast('토큰이 만료되었습니다. [구글 재인증]을 눌러 주세요.', 'warning');
+          get().showToast('로그인이 만료되었습니다. [다시 로그인]을 눌러 주세요.', 'warning');
         }
         return;
       }
@@ -1420,7 +1420,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         } catch (err) {
           if (err instanceof AuthRequiredError) {
             set({ syncStatus: 'auth_required', syncError: err.message });
-            get().showToast('인증이 만료되었습니다. [구글 재인증]을 먼저 진행해 주세요.', 'warning');
+            get().showToast('로그인이 만료되었습니다. [다시 로그인]을 먼저 진행해 주세요.', 'warning');
           } else {
             const msg = err instanceof Error ? err.message : '원격 불러오기 실패';
             set({ syncStatus: 'error', syncError: msg });
@@ -1479,7 +1479,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         } catch (err) {
           if (err instanceof AuthRequiredError) {
             set({ syncStatus: 'auth_required', syncError: err.message });
-            get().showToast('인증이 만료되었습니다. [구글 재인증]을 먼저 진행해 주세요.', 'warning');
+            get().showToast('로그인이 만료되었습니다. [다시 로그인]을 먼저 진행해 주세요.', 'warning');
           } else {
             const msg = err instanceof Error ? err.message : '덮어쓰기 실패';
             set({ syncStatus: 'error', syncError: msg });
@@ -1501,7 +1501,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ isLoadingBackups: false, syncStatus: 'auth_required', syncError: err.message });
-          get().showToast('백업 조회를 위해 [구글 재인증]을 진행해 주세요.', 'warning');
+          get().showToast('백업을 불러오려면 [다시 로그인]을 진행해 주세요.', 'warning');
         } else {
           set({ isLoadingBackups: false });
           const msg = err instanceof Error ? err.message : '백업 목록 조회 실패';
@@ -1514,7 +1514,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       const state = get();
       if (!state.db) return;
       if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
-        get().showToast('수동 백업을 위해 먼저 구글 재인증을 진행해 주세요.', 'warning');
+        get().showToast('백업을 만들려면 먼저 [다시 로그인]을 진행해 주세요.', 'warning');
         return;
       }
       try {
@@ -1529,14 +1529,14 @@ export const useWineStore = create<WineStoreState>((set, get) => {
             lastBackupAt: snapshot.createdTime,
           },
         };
-        await commitMutation(updatedDb, `수동 백업 생성 완료 (${snapshot.name})`);
+        await commitMutation(updatedDb, `백업을 저장했습니다 (${snapshot.name})`);
         await get().fetchBackups();
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
-          get().showToast('수동 백업을 위해 먼저 구글 재인증을 진행해 주세요.', 'warning');
+          get().showToast('백업을 만들려면 먼저 [다시 로그인]을 진행해 주세요.', 'warning');
         } else {
-          const msg = err instanceof Error ? err.message : '수동 백업 실패';
+          const msg = err instanceof Error ? err.message : '백업 실패';
           get().showToast(msg, 'error');
         }
       }
@@ -1545,7 +1545,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
     restoreFromBackup: async (backupFileId) => {
       const state = get();
       if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
-        get().showToast('복원을 위해 먼저 구글 재인증을 진행해 주세요.', 'warning');
+        get().showToast('복원하려면 먼저 [다시 로그인]을 진행해 주세요.', 'warning');
         return;
       }
       set({ syncStatus: 'syncing' });
@@ -1575,11 +1575,11 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         if (state.storageMode === 'google_drive') {
           scheduleInStockSheetAutoSync();
         }
-        get().showToast('현재 DB를 대피 백업한 뒤 선택한 스냅샷으로 복원했습니다.', 'success');
+        get().showToast('현재 기록을 백업한 뒤 선택한 시점으로 복원했습니다.', 'success');
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
-          get().showToast('복원을 위해 먼저 구글 재인증을 진행해 주세요.', 'warning');
+          get().showToast('복원하려면 먼저 [다시 로그인]을 진행해 주세요.', 'warning');
         } else {
           const msg = err instanceof Error ? err.message : '백업 복원 실패';
           set({ syncStatus: 'error', syncError: msg });
@@ -1626,7 +1626,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
 
       if (!isNativeAuth() && !isTokenValid()) {
         if (!silent) {
-          get().showToast('구글 인증이 만료되었습니다. [구글 재인증] 후 다시 시도해 주세요.', 'warning');
+          get().showToast('로그인이 만료되었습니다. [다시 로그인] 후 다시 시도해 주세요.', 'warning');
         }
         return false;
       }
@@ -1670,7 +1670,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         if (!silent) {
           if (err instanceof AuthRequiredError) {
             set({ syncStatus: 'auth_required', syncError: err.message });
-            get().showToast('구글 인증이 만료되었습니다. [구글 재인증] 후 다시 시도해 주세요.', 'warning');
+            get().showToast('로그인이 만료되었습니다. [다시 로그인] 후 다시 시도해 주세요.', 'warning');
           } else {
             get().showToast(`Google 시트 동기화 실패: ${msg}`, 'error');
           }
@@ -2374,7 +2374,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       if (!db) return false;
       if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
         set({ syncStatus: 'auth_required' });
-        get().showToast('사진을 업로드하려면 상단 [구글 재인증]을 먼저 눌러 주세요.', 'warning');
+        get().showToast('사진을 업로드하려면 상단 [다시 로그인]을 먼저 눌러 주세요.', 'warning');
         return false;
       }
 
@@ -2440,7 +2440,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
-          get().showToast('사진을 업로드하려면 상단 [구글 재인증]을 먼저 눌러 주세요.', 'warning');
+          get().showToast('사진을 업로드하려면 상단 [다시 로그인]을 먼저 눌러 주세요.', 'warning');
         } else {
           const msg = err instanceof Error ? err.message : '라벨 사진 업로드에 실패했습니다.';
           get().showToast(msg, 'error');
@@ -2522,7 +2522,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       const state = get();
       if (state.storageMode === 'google_drive' && !isNativeAuth() && !isTokenValid()) {
         set({ syncStatus: 'auth_required' });
-        get().showToast('사진을 업로드하려면 상단 [구글 재인증]을 먼저 눌러 주세요.', 'warning');
+        get().showToast('사진을 업로드하려면 상단 [다시 로그인]을 먼저 눌러 주세요.', 'warning');
         return null;
       }
       try {
@@ -2535,7 +2535,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
       } catch (err) {
         if (err instanceof AuthRequiredError) {
           set({ syncStatus: 'auth_required', syncError: err.message });
-          get().showToast('사진을 업로드하려면 상단 [구글 재인증]을 먼저 눌러 주세요.', 'warning');
+          get().showToast('사진을 업로드하려면 상단 [다시 로그인]을 먼저 눌러 주세요.', 'warning');
         } else {
           const msg = err instanceof Error ? err.message : '시음 사진 업로드에 실패했습니다.';
           get().showToast(msg, 'error');
@@ -2574,7 +2574,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
               syncError: err instanceof Error ? err.message : undefined,
             });
             get().showToast(
-              '라벨을 Google Drive에 일괄 업로드하려면 먼저 상단 [구글 재인증]을 눌러 주세요.',
+              '라벨을 Google Drive에 일괄 업로드하려면 먼저 상단 [다시 로그인]을 눌러 주세요.',
               'warning',
             );
             return { applied: 0, skipped: 0, failed: bundle.items.length };
@@ -2582,7 +2582,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
         } else if (!isTokenValid()) {
           set({ syncStatus: 'auth_required' });
           get().showToast(
-            '라벨을 Google Drive에 일괄 업로드하려면 먼저 상단 [구글 재인증]을 눌러 주세요.',
+            '라벨을 Google Drive에 일괄 업로드하려면 먼저 상단 [다시 로그인]을 눌러 주세요.',
             'warning',
           );
           return { applied: 0, skipped: 0, failed: bundle.items.length };
@@ -2707,11 +2707,11 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           const nextDb: WineDatabase = { ...latestDb, wines: nextWines };
           const summaryMsg =
             abortReason === 'auth'
-              ? `인증 만료로 중단되었습니다. 먼저 완료된 ${applied}개 와인은 로컬에 반영했으니 [구글 재인증] 후 다시 진행해 주세요.`
+              ? `로그인이 만료되어 중단했습니다. 먼저 완료된 ${applied}개 와인은 저장했으니 [다시 로그인] 후 이어서 진행해 주세요.`
               : abortReason === 'rate_limit'
-                ? `Google Drive 요청 제한(429)으로 중단되었습니다. 먼저 완료된 ${applied}개 와인은 저장했으니 잠시 후 다시 진행해 주세요.`
+                ? `Google Drive 요청 제한으로 중단되었습니다. 먼저 완료된 ${applied}개 와인은 저장했으니 잠시 후 다시 진행해 주세요.`
                 : applied > 0
-                  ? `승인된 라벨을 ${applied}개 와인(전체 빈티지 포함)에 일괄 적용했습니다.` +
+                  ? `라벨을 ${applied}개 와인(전체 빈티지 포함)에 일괄 등록했습니다.` +
                     (skipped > 0 ? ` (기존/미일치 ${skipped}건 건너뜀)` : '') +
                     (failed > 0 ? ` (실패 ${failed}건)` : '')
                   : `기존 그룹 라벨을 미등록 빈티지 ${propagatedByWineId.size}건에 공유 반영했습니다. (신규 업로드 없음)`;
@@ -2722,7 +2722,7 @@ export const useWineStore = create<WineStoreState>((set, get) => {
           cleanupUnreferencedPhotoFiles(oldFileIdsToDelete, nextDb, commitRes === 'synced');
         } else if (abortReason === 'auth') {
           get().showToast(
-            '업로드 중 구글 인증이 만료되어 중단했습니다. 상단 [구글 재인증] 후 다시 시도해 주세요.',
+            '업로드 중 로그인이 만료되어 중단했습니다. 상단 [다시 로그인] 후 다시 시도해 주세요.',
             'warning',
           );
         } else if (abortReason === 'rate_limit') {

@@ -7,6 +7,7 @@ import {
   FlaskConical,
   RefreshCw,
   Save,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   XCircle,
@@ -36,16 +37,21 @@ const PRESET_MODEL_VALUES = new Set<string>(GEMINI_MODEL_PRESETS.map((p) => p.va
 
 interface AiRecommendationSettingsCardProps {
   defaultOpen?: boolean;
+  defaultOpenAdvanced?: boolean;
+  embedded?: boolean;
 }
 
 export function AiRecommendationSettingsCard({
   defaultOpen = false,
+  defaultOpenAdvanced = false,
+  embedded = false,
 }: AiRecommendationSettingsCardProps) {
   const showToast = useWineStore((s) => s.showToast);
 
   const [savedConfig, setSavedConfig] = useState<AiRecommendationConfig>(() => loadAiConfig());
   const [draft, setDraft] = useState<AiRecommendationConfig>(() => loadAiConfig());
   const [expanded, setExpanded] = useState<boolean>(defaultOpen);
+  const [advancedExpanded, setAdvancedExpanded] = useState<boolean>(defaultOpenAdvanced);
   const [cachedModelsPayload, setCachedModelsPayload] = useState(() => loadCachedGeminiModels());
   const [fetchingModels, setFetchingModels] = useState(false);
   const [modelsFetchNotice, setModelsFetchNotice] = useState<{
@@ -81,6 +87,13 @@ export function AiRecommendationSettingsCard({
     }
     return ids;
   }, [fetchedStandardModels]);
+
+  const currentModelLabel = useMemo(() => {
+    const preset = GEMINI_MODEL_PRESETS.find((p) => p.value === draft.geminiModel);
+    if (preset) return preset.label.replace(/\s*\(추천\)$/, '');
+    const fetched = fetchedStandardModels.find((m) => m.id === draft.geminiModel);
+    return fetched?.displayName || draft.geminiModel;
+  }, [draft.geminiModel, fetchedStandardModels]);
 
   const handleFetchModels = async () => {
     const key = draft.geminiApiKey.trim();
@@ -165,7 +178,11 @@ export function AiRecommendationSettingsCard({
   return (
     <section
       id="ai-settings"
-      className="rounded-2xl border border-subtle bg-surface p-5 shadow-card"
+      className={
+        embedded
+          ? 'px-4 py-3.5 sm:px-5'
+          : 'rounded-2xl border border-subtle bg-surface p-5 shadow-card'
+      }
     >
       <button
         type="button"
@@ -175,7 +192,7 @@ export function AiRecommendationSettingsCard({
       >
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="flex items-center gap-1.5 text-sm font-bold text-primary">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
               <Sparkles className="h-4 w-4 text-gold" />
               <span>소믈리에</span>
             </h3>
@@ -198,12 +215,12 @@ export function AiRecommendationSettingsCard({
       </button>
 
       {expanded && (
-        <form onSubmit={handleSave} className="mt-4 space-y-4 border-t border-subtle pt-4">
+        <form onSubmit={handleSave} className="mt-4 space-y-3.5 border-t border-subtle pt-4">
           <p className="text-xs leading-relaxed text-secondary">
             라벨 자동 인식과 와인 추천에 사용됩니다. 입력한 키는 이 기기에만 안전하게 저장됩니다.
           </p>
 
-          {/* 1. Gemini */}
+          {/* 1. 기본 설정: Gemini API 키 */}
           <div className="space-y-2.5 rounded-xl border border-subtle bg-elevated/45 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-xs font-bold text-primary">Gemini</span>
@@ -246,140 +263,179 @@ export function AiRecommendationSettingsCard({
                 </button>
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <label htmlFor="ai-gemini-model" className="block text-[11px] font-semibold text-secondary">
-                  모델
-                </label>
-                <button
-                  type="button"
-                  disabled={fetchingModels || !draft.geminiApiKey.trim()}
-                  onClick={() => void handleFetchModels()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:border-forest hover:text-forest disabled:cursor-not-allowed disabled:opacity-50"
-                  title="사용 가능한 모델 목록 불러오기"
-                >
-                  <RefreshCw className={`h-3 w-3 ${fetchingModels ? 'animate-spin' : ''}`} />
-                  <span>{fetchingModels ? '불러오는 중...' : '목록 새로고침'}</span>
-                </button>
-              </div>
-
-              <select
-                id="ai-gemini-model"
-                aria-label="Gemini 모델 선택"
-                value={
-                  customModelMode || !knownSelectModelIds.has(draft.geminiModel)
-                    ? '__custom__'
-                    : draft.geminiModel
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__custom__') {
-                    setCustomModelMode(true);
-                  } else {
-                    setCustomModelMode(false);
-                    setDraft((p) => ({ ...p, geminiModel: val }));
-                  }
-                  setTestResult(null);
-                }}
-                className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
-              >
-                <optgroup label="추천 모델">
-                  {GEMINI_MODEL_PRESETS.map((preset) => (
-                    <option key={preset.value} value={preset.value}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </optgroup>
-                {fetchedStandardModels.length > 0 && (
-                  <optgroup label="불러온 모델">
-                    {fetchedStandardModels.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <option value="__custom__">직접 입력...</option>
-              </select>
-
-              {(customModelMode || !knownSelectModelIds.has(draft.geminiModel)) && (
-                <input
-                  type="text"
-                  aria-label="커스텀 Gemini 모델 ID"
-                  value={draft.geminiModel}
-                  onChange={(e) => {
-                    setDraft((p) => ({ ...p, geminiModel: e.target.value }));
-                    setTestResult(null);
-                  }}
-                  placeholder={DEFAULT_GEMINI_MODEL}
-                  className="mt-1.5 w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary focus:border-forest focus:outline-none"
-                />
-              )}
-
-              {modelsFetchNotice && (
-                <p
-                  className={`text-[11px] font-medium ${
-                    modelsFetchNotice.tone === 'ok' ? 'text-status-ok' : 'text-status-danger'
-                  }`}
-                >
-                  {modelsFetchNotice.text}
-                </p>
-              )}
-              {!modelsFetchNotice && cachedModelsPayload && (
-                <p className="text-[11px] text-secondary">
-                  마지막 확인: {new Date(cachedModelsPayload.fetchedAt).toLocaleString('ko-KR')}
-                </p>
-              )}
-            </div>
           </div>
 
-          {/* 2. 라벨 사진 검색 (선택) */}
-          <div className="space-y-2 rounded-xl border border-subtle bg-elevated/45 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-1">
-              <span className="text-xs font-bold text-primary">라벨 사진 검색 (선택)</span>
-              <a
-                href="https://serper.dev/"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[11px] font-semibold text-forest underline"
-              >
-                키 발급 →
-              </a>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="ai-serper-key" className="block text-[11px] font-semibold text-secondary">
-                Serper API 키
-              </label>
-              <div className="relative">
-                <input
-                  id="ai-serper-key"
-                  type={showSerperKey ? 'text' : 'password'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={draft.serperApiKey}
-                  onChange={(e) => {
-                    setDraft((p) => ({ ...p, serperApiKey: e.target.value }));
-                    setTestResult(null);
-                  }}
-                  placeholder="API 키 입력"
-                  className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSerperKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary"
-                  aria-label={showSerperKey ? 'Serper API 키 숨기기' : 'Serper API 키 보기'}
-                >
-                  {showSerperKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+          {/* 2. 고급 설정 (접힘): 모델 선택 · 라벨 사진 검색 */}
+          <div className="rounded-xl border border-subtle bg-elevated/30">
+            <button
+              type="button"
+              onClick={() => setAdvancedExpanded((v) => !v)}
+              aria-expanded={advancedExpanded}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-secondary" />
+                <span className="text-xs font-semibold text-primary">고급 설정</span>
+                <span className="truncate text-[11px] text-secondary">
+                  {currentModelLabel}
+                  {draft.serperApiKey.trim() ? ' · 사진 검색 연결됨' : ' · 모델 · 사진 검색'}
+                </span>
               </div>
-            </div>
+              {advancedExpanded ? (
+                <ChevronUp className="h-3.5 w-3.5 shrink-0 text-secondary" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-secondary" />
+              )}
+            </button>
 
-            <p className="text-[11px] text-secondary">
-              미입력 시 사진은 직접 촬영하거나 앨범에서 등록할 수 있습니다.
-            </p>
+            {advancedExpanded && (
+              <div className="space-y-4 border-t border-subtle px-3.5 py-3.5">
+                {/* 모델 선택 */}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <label
+                      htmlFor="ai-gemini-model"
+                      className="block text-[11px] font-semibold text-secondary"
+                    >
+                      모델
+                    </label>
+                    <button
+                      type="button"
+                      disabled={fetchingModels || !draft.geminiApiKey.trim()}
+                      onClick={() => void handleFetchModels()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-subtle bg-surface px-2 py-1 text-[11px] font-semibold text-primary transition-colors hover:border-forest hover:text-forest disabled:cursor-not-allowed disabled:opacity-50"
+                      title="사용 가능한 모델 목록 불러오기"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${fetchingModels ? 'animate-spin' : ''}`} />
+                      <span>{fetchingModels ? '불러오는 중...' : '목록 새로고침'}</span>
+                    </button>
+                  </div>
+
+                  <select
+                    id="ai-gemini-model"
+                    aria-label="Gemini 모델 선택"
+                    value={
+                      customModelMode || !knownSelectModelIds.has(draft.geminiModel)
+                        ? '__custom__'
+                        : draft.geminiModel
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setCustomModelMode(true);
+                      } else {
+                        setCustomModelMode(false);
+                        setDraft((p) => ({ ...p, geminiModel: val }));
+                      }
+                      setTestResult(null);
+                    }}
+                    className="w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs font-semibold text-primary focus:border-forest focus:outline-none"
+                  >
+                    <optgroup label="추천 모델">
+                      {GEMINI_MODEL_PRESETS.map((preset) => (
+                        <option key={preset.value} value={preset.value}>
+                          {preset.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                    {fetchedStandardModels.length > 0 && (
+                      <optgroup label="불러온 모델">
+                        {fetchedStandardModels.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.displayName !== m.id ? `${m.displayName} (${m.id})` : m.id}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <option value="__custom__">직접 입력...</option>
+                  </select>
+
+                  {(customModelMode || !knownSelectModelIds.has(draft.geminiModel)) && (
+                    <input
+                      type="text"
+                      aria-label="커스텀 Gemini 모델 ID"
+                      value={draft.geminiModel}
+                      onChange={(e) => {
+                        setDraft((p) => ({ ...p, geminiModel: e.target.value }));
+                        setTestResult(null);
+                      }}
+                      placeholder={DEFAULT_GEMINI_MODEL}
+                      className="mt-1.5 w-full rounded-xl border border-subtle bg-surface px-3 py-2 text-xs text-primary focus:border-forest focus:outline-none"
+                    />
+                  )}
+
+                  {modelsFetchNotice && (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        modelsFetchNotice.tone === 'ok' ? 'text-status-ok' : 'text-status-danger'
+                      }`}
+                    >
+                      {modelsFetchNotice.text}
+                    </p>
+                  )}
+                  {!modelsFetchNotice && cachedModelsPayload && (
+                    <p className="text-[11px] text-secondary">
+                      마지막 확인: {new Date(cachedModelsPayload.fetchedAt).toLocaleString('ko-KR')}
+                    </p>
+                  )}
+                </div>
+
+                {/* 라벨 사진 검색 (선택) */}
+                <div className="space-y-2 border-t border-subtle pt-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-xs font-bold text-primary">라벨 사진 검색 (선택)</span>
+                    <a
+                      href="https://serper.dev/"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-forest underline"
+                    >
+                      키 발급 →
+                    </a>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="ai-serper-key"
+                      className="block text-[11px] font-semibold text-secondary"
+                    >
+                      Serper API 키
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="ai-serper-key"
+                        type={showSerperKey ? 'text' : 'password'}
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={draft.serperApiKey}
+                        onChange={(e) => {
+                          setDraft((p) => ({ ...p, serperApiKey: e.target.value }));
+                          setTestResult(null);
+                        }}
+                        placeholder="API 키 입력"
+                        className="w-full rounded-xl border border-subtle bg-surface py-2 pl-3 pr-9 text-xs text-primary focus:border-forest focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSerperKey((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary hover:text-primary"
+                        aria-label={showSerperKey ? 'Serper API 키 숨기기' : 'Serper API 키 보기'}
+                      >
+                        {showSerperKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-secondary">
+                    미입력 시 사진은 직접 촬영하거나 앨범에서 등록할 수 있습니다.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 연결 확인 결과 */}

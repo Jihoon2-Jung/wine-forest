@@ -585,7 +585,7 @@ export function QuickAddModal() {
       if (err instanceof ImageDownloadCorsError) {
         setCandidateCorsHintUrl(candidate.imageUrl);
         setImageSearchError(
-          '웹 브라우저 보안(CORS)으로 원본을 직접 저장할 수 없습니다. 새 탭에서 이미지를 복사해 붙여넣기(Ctrl+V)하거나 다른 후보를 선택해 주세요.',
+          '이 사진은 사이트 제한으로 바로 저장할 수 없습니다. 새 탭에서 이미지를 복사해 붙여넣거나 다른 사진을 선택해 주세요.',
         );
       } else {
         setImageSearchError(
@@ -1362,7 +1362,7 @@ export function QuickAddModal() {
                   </label>
                 ) : (
                   <p className="text-[11px] text-secondary">
-                    입고 완료 시 500px WebP로 압축해 자동 등록됩니다.
+                    입고 완료 시 라벨 사진이 함께 등록됩니다.
                   </p>
                 )}
               </div>

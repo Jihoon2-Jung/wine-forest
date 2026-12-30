@@ -1,9 +1,8 @@
 import {
   Cloud,
   FileUp,
-  FlaskConical,
-  Info,
   Moon,
+  Smartphone,
   Sparkles,
   Sprout,
   Sun,
@@ -78,8 +77,8 @@ export function OnboardingView() {
       useWineStore.setState({ storageMode: importTargetMode });
       await importJsonDatabase(validated);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '유효하지 않은 wine_db.json 파일입니다.';
-      showToast(`JSON 검증 실패: ${msg}`, 'error');
+      const msg = err instanceof Error ? err.message : '올바른 백업 파일이 아닙니다.';
+      showToast(`파일을 불러오지 못했습니다: ${msg}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -96,7 +95,7 @@ export function OnboardingView() {
         {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
       </button>
 
-      <div className="w-full max-w-lg space-y-6">
+      <div className="w-full max-w-md space-y-5">
         {/* Hero */}
         <div className="text-center">
           <img
@@ -108,20 +107,20 @@ export function OnboardingView() {
             Wine Forest
           </h1>
           <p className="mt-1.5 text-sm text-secondary">
-            개인용 와인 셀러 재고 · 배치도 · 소비 이력 · 통계 관리
+            나만의 와인 셀러 · 배치도 · 시음 기록
           </p>
         </div>
 
-        {/* Google Drive 연결 카드 */}
+        {/* Google 계정으로 시작 */}
         <div className="space-y-4 rounded-3xl border border-subtle bg-surface p-6 shadow-card">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-forest/[0.12] text-forest">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-forest/[0.12] text-forest">
               <Cloud className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-primary">Google Drive 동기화로 시작</h2>
+              <h2 className="text-sm font-bold text-primary">Google 계정으로 시작</h2>
               <p className="text-xs text-secondary">
-                본인 구글 드라이브(<code>JH_Wine_Forest/</code>)에 안전하게 저장됩니다.
+                내 Google Drive에 저장되어 여러 기기에서 이어서 관리할 수 있습니다.
               </p>
             </div>
           </div>
@@ -135,63 +134,55 @@ export function OnboardingView() {
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-forest-hover disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Cloud className="h-4 w-4" />
-                <span>{busy ? '연결 확인 중...' : 'Google 계정으로 시작하기'}</span>
+                <span>{busy ? '연결 확인 중...' : 'Google로 계속하기'}</span>
               </button>
 
               {!clientIdReady && (
                 <p className="rounded-xl bg-elevated px-3 py-2 text-[11px] leading-relaxed text-secondary">
-                  현재 <code>VITE_GOOGLE_CLIENT_ID</code> 환경변수가 설정되지 않았습니다. 아래{' '}
-                  <strong>로컬 테스트 모드</strong>로 모든 기능을 즉시 사용해 보실 수 있습니다.
+                  현재 Google 로그인을 사용할 수 없는 환경입니다. 아래에서 로그인 없이 바로 시작해 보세요.
                 </p>
               )}
             </div>
           ) : (
             <div className="space-y-2.5 pt-1">
               <p className="rounded-xl bg-forest/10 px-3 py-2 text-xs font-medium text-forest">
-                Google 계정이 연결되었습니다. 기존 드라이브 DB가 없으므로 시작 방식을 선택해 주세요.
+                Google 계정이 연결되었습니다. 시작 방법을 선택해 주세요.
               </p>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => triggerJsonImport('google_drive')}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3 text-sm font-bold text-white hover:bg-forest-hover"
+                onClick={() => void handleInitEmpty()}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-forest px-4 py-3 text-sm font-bold text-white hover:bg-forest-hover disabled:opacity-50"
               >
-                <FileUp className="h-4 w-4" />
-                <span>기존 wine_db.json 가져오기 (마이그레이션 결과)</span>
+                <Sprout className="h-4 w-4" />
+                <span>새 셀러로 시작하기</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleInitEmpty()}
+                onClick={() => triggerJsonImport('google_drive')}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-subtle bg-elevated px-4 py-3 text-sm font-bold text-primary hover:bg-surface disabled:opacity-50"
               >
-                <Sprout className="h-4 w-4 text-forest" />
-                <span>빈 셀러로 새로 시작하기 (기본 보관 장소: 거실)</span>
+                <FileUp className="h-4 w-4 text-forest" />
+                <span>백업 파일 불러오기</span>
               </button>
+              <p className="text-center text-[11px] leading-relaxed text-secondary">
+                기존 백업 파일은 Google Drive에 직접 올리지 말고 위 버튼으로 불러와 주세요.
+              </p>
             </div>
           )}
-
-          {/* R5 보강: drive.file 스코프 수동 업로드 불가 안내 */}
-          <div className="flex items-start gap-2 rounded-xl border border-subtle bg-elevated/60 p-3 text-[11px] leading-relaxed text-secondary">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-forest" />
-            <span>
-              최소 권한(<code>drive.file</code>) 보안 정책상, 기존 백업 또는 마이그레이션으로 준비한{' '}
-              <code>wine_db.json</code>은 Google Drive 웹에서 직접 올리지 말고 반드시{' '}
-              <strong className="text-primary">이 앱의 [JSON 가져오기] 버튼</strong>으로 업로드해 주세요.
-            </span>
-          </div>
         </div>
 
-        {/* 로컬 테스트 모드 카드 (사용자 요청: 병행 지원) */}
-        <div className="space-y-3 rounded-3xl border border-gold/35 bg-surface p-5 shadow-card">
+        {/* 로그인 없이 둘러보기 */}
+        <div className="space-y-3 rounded-3xl border border-subtle bg-surface p-5 shadow-card">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold/15 text-gold">
-              <FlaskConical className="h-5 w-5" />
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gold/15 text-gold">
+              <Smartphone className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-primary">로컬 테스트 모드 (OAuth 없이 즉시 체험)</h2>
+              <h2 className="text-sm font-bold text-primary">로그인 없이 둘러보기</h2>
               <p className="text-xs text-secondary">
-                이 기기(IndexedDB)에 저장되며 설정에서 언제든 Google Drive 모드로 전환할 수 있습니다.
+                이 기기에만 저장되며, 설정에서 언제든 Google 계정으로 연결할 수 있습니다.
               </p>
             </div>
           </div>
@@ -204,7 +195,7 @@ export function OnboardingView() {
               className="flex items-center justify-center gap-1.5 rounded-xl bg-gold px-3.5 py-2.5 text-xs font-bold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               <Sparkles className="h-4 w-4" />
-              <span>데모 와인 6종으로 체험</span>
+              <span>샘플 와인으로 체험</span>
             </button>
             <button
               type="button"
@@ -213,7 +204,7 @@ export function OnboardingView() {
               className="flex items-center justify-center gap-1.5 rounded-xl border border-subtle bg-elevated px-3.5 py-2.5 text-xs font-bold text-primary hover:bg-surface disabled:opacity-50"
             >
               <Sprout className="h-4 w-4 text-forest" />
-              <span>빈 셀러로 로컬 시작</span>
+              <span>빈 셀러로 시작</span>
             </button>
           </div>
 
@@ -224,7 +215,7 @@ export function OnboardingView() {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-subtle py-2 text-xs font-semibold text-secondary hover:border-forest hover:text-forest"
           >
             <FileUp className="h-3.5 w-3.5" />
-            <span>로컬 모드에서 wine_db.json 불러오기</span>
+            <span>백업 파일 불러오기</span>
           </button>
         </div>
       </div>

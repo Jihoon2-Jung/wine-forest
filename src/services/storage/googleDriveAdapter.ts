@@ -69,7 +69,7 @@ export class GoogleDriveAdapter implements StorageAdapter {
         return this.fetchDrive(url, init, true, options);
       }
       invalidateAuthToken();
-      throw new AuthRequiredError('구글 인증이 만료되었습니다. 1클릭 재인증을 진행해 주세요.');
+      throw new AuthRequiredError('로그인이 만료되었습니다. 다시 로그인해 주세요.');
     }
     if (options?.allowNotFound && response.status === 404) {
       return response;

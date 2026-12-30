@@ -257,7 +257,7 @@ export function WineLabelReplaceSheet({
       if (err instanceof ImageDownloadCorsError) {
         setCorsHintUrl(candidate.imageUrl);
         setSearchError(
-          '웹 브라우저 보안(CORS)으로 원본을 직접 가져올 수 없습니다. 새 탭에서 이미지를 복사해 붙여넣기(Ctrl+V)하거나 다른 후보를 선택해 주세요.',
+          '이 사진은 사이트 제한으로 바로 가져올 수 없습니다. 새 탭에서 이미지를 복사해 붙여넣거나 다른 사진을 선택해 주세요.',
         );
       } else {
         setSearchError(
@@ -623,7 +623,7 @@ export function WineLabelReplaceSheet({
                 <strong>설정 &gt; 소믈리에</strong>에서 사진 검색 키를 먼저 등록해 주세요.
               </p>
               <a
-                href="#/settings?section=ai"
+                href="#/settings?section=ai&advanced=1"
                 onClick={() => {
                   onClose();
                   onCloseParentSheet();
@@ -770,7 +770,7 @@ export function WineLabelReplaceSheet({
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="text-xs font-bold text-forest">미리보기 준비 완료</div>
                     <p className="text-[11px] leading-relaxed text-secondary">
-                      아래 버튼을 누르면 500px WebP로 압축해 {activeScopeLabel}에 바로 적용합니다.
+                      아래 버튼을 누르면 {activeScopeLabel}에 바로 적용합니다.
                     </p>
                   </div>
                 </div>

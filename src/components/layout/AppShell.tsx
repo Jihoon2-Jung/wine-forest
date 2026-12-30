@@ -102,10 +102,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-medium text-primary">
                 {hasUnsyncedChanges
-                  ? '기기에 임시 저장된 변경사항이 있습니다. 1클릭 재인증으로 Google Drive에 동기화하세요.'
+                  ? '저장되지 않은 변경사항이 있어요. 다시 로그인하면 Google Drive에 저장됩니다.'
                   : nativeAuth
-                    ? 'Google 인증 연결이 만료되었습니다. 버튼 1탭으로 다시 연결해 동기화하세요.'
-                    : 'Google 인증 세션(1시간)이 만료되었습니다. 조회는 계속 가능하며 쓰기 전 재인증이 필요합니다.'}
+                    ? '로그인이 만료되었어요. 다시 로그인하면 자동으로 동기화됩니다.'
+                    : '로그인이 만료되었어요. 조회는 계속 가능하며 변경 시 다시 로그인이 필요합니다.'}
               </span>
               <button
                 type="button"
@@ -113,7 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-forest px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-forest-hover"
               >
                 <KeyRound className="h-3.5 w-3.5" />
-                <span>구글 재인증 후 동기화</span>
+                <span>{hasUnsyncedChanges ? '다시 로그인하고 저장' : '다시 로그인'}</span>
               </button>
             </div>
           </div>

@@ -648,7 +648,7 @@ export function PhotoLightbox({ fileId, alt = '와인 사진', onClose }: PhotoL
             onClick={(e) => e.stopPropagation()}
             className="rounded-2xl border border-subtle bg-surface px-5 py-4 text-center text-xs text-secondary shadow-2xl"
           >
-            사진을 불러오는 중이거나 오프라인/재인증 필요 상태입니다.
+            사진을 불러올 수 없습니다. 네트워크 연결이나 로그인 상태를 확인해 주세요.
           </div>
         )}
       </div>

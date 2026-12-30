@@ -279,7 +279,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     ).rejects.toBeInstanceOf(ImageDownloadCorsError);
   });
 
-  it('renders AiRecommendationSettingsCard as 소믈리에 with gemini-helium default, Serper key input, and connection check', async () => {
+  it('renders AiRecommendationSettingsCard as 소믈리에 with collapsible 고급 설정 (model + Serper key) and connection check', async () => {
     vi.spyOn(recommendationService, 'testAiConfigConnection').mockResolvedValueOnce({
       gemini: { ok: true, message: 'Gemini 연결됨 (gemini-helium)' },
       imageSearch: { ok: true, message: '사진 검색 연결됨' },
@@ -288,12 +288,20 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     render(<AiRecommendationSettingsCard defaultOpen />);
 
     expect(screen.getByRole('heading', { name: '소믈리에' })).toBeInTheDocument();
-    const modelSelect = screen.getByLabelText('Gemini 모델 선택') as HTMLSelectElement;
-    expect(modelSelect.value).toBe('gemini-helium');
+    const advancedBtn = screen.getByRole('button', { name: /고급 설정/ });
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Gemini 모델 선택')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Serper API 키')).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaTestGemini' },
     });
+
+    fireEvent.click(advancedBtn);
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'true');
+    const modelSelect = screen.getByLabelText('Gemini 모델 선택') as HTMLSelectElement;
+    expect(modelSelect.value).toBe('gemini-helium');
+
     fireEvent.change(screen.getByLabelText('Serper API 키'), {
       target: { value: 'serper-demo-key' },
     });
@@ -627,7 +635,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     expect(searchSpy).not.toHaveBeenCalled();
     expect(screen.getByText(/설정 > 소믈리에/)).toBeInTheDocument();
     const settingsLink = screen.getByRole('link', { name: /설정으로 이동/ });
-    expect(settingsLink).toHaveAttribute('href', '#/settings?section=ai');
+    expect(settingsLink).toHaveAttribute('href', '#/settings?section=ai&advanced=1');
     fireEvent.click(settingsLink);
     expect(onCloseDetail).toHaveBeenCalledTimes(1);
   });
@@ -862,6 +870,7 @@ describe('Serverless BYOK AI Wine Recommendation, Label OCR & Sommelier (Gemini 
     fireEvent.change(screen.getByLabelText('Gemini API 키'), {
       target: { value: 'AIzaLiveFetchKey' },
     });
+    fireEvent.click(screen.getByRole('button', { name: /고급 설정/ }));
     fireEvent.click(screen.getByRole('button', { name: /목록 새로고침/ }));
 
     await waitFor(() =>

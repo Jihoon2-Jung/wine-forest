@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CloudOff, FlaskConical, KeyRound, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, CloudOff, KeyRound, Loader2, Smartphone } from 'lucide-react';
 import { useWineStore } from '@/store/useWineStore';
 
 export function SyncBadge({ compact = false }: { compact?: boolean }) {
@@ -23,10 +23,10 @@ export function SyncBadge({ compact = false }: { compact?: boolean }) {
         type="button"
         onClick={handleClick}
         className="inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs font-medium text-gold transition-colors hover:bg-gold/20"
-        title="로컬 테스트 모드 (브라우저 IndexedDB 저장)"
+        title="이 기기에만 저장 중"
       >
-        <FlaskConical className="h-3.5 w-3.5" />
-        {!compact && <span>로컬 테스트</span>}
+        <Smartphone className="h-3.5 w-3.5" />
+        {!compact && <span>기기 저장</span>}
       </button>
     );
   }
@@ -40,7 +40,7 @@ export function SyncBadge({ compact = false }: { compact?: boolean }) {
     },
     offline_cache: {
       icon: CloudOff,
-      label: '오프라인 캐시',
+      label: '오프라인',
       cls: 'border-subtle bg-elevated text-secondary',
       spin: false,
     },
@@ -52,7 +52,7 @@ export function SyncBadge({ compact = false }: { compact?: boolean }) {
     },
     auth_required: {
       icon: KeyRound,
-      label: hasUnsyncedChanges ? '재인증·저장 필요' : '재인증 필요',
+      label: hasUnsyncedChanges ? '다시 로그인 · 저장' : '다시 로그인',
       cls: 'border-status-warn/40 bg-status-warn/15 text-status-warn',
       spin: false,
     },
@@ -77,7 +77,7 @@ export function SyncBadge({ compact = false }: { compact?: boolean }) {
       type="button"
       onClick={handleClick}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-opacity hover:opacity-85 ${config.cls}`}
-      title={`동기화 상태: ${config.label} (클릭하여 동기화 또는 재인증)`}
+      title={`동기화 상태: ${config.label}`}
     >
       <Icon className={`h-3.5 w-3.5 ${config.spin ? 'animate-spin' : ''}`} />
       {!compact && <span>{config.label}</span>}
