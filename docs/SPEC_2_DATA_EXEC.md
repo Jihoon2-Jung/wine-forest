@@ -207,7 +207,7 @@ wine-forest/
 ├── .github/
 │   └── workflows/
 │       ├── deploy.yml              # GitHub Pages 자동 빌드·배포 (VITE_GOOGLE_CLIENT_ID Secret 주입)
-│       └── ios-ipa.yml             # Capacitor iOS 미서명 .ipa 자동 빌드 (xcode-27 러너)
+│       └── ios-ipa.yml             # Capacitor iOS 미서명 .ipa 자동 빌드 (기본 macos-26-intel / xcode-27·macos-26 선택)
 ├── ios/                            # Capacitor 8 iOS 네이티브 프로젝트 (SPM + GoogleDriveAuthPlugin.swift)
 ├── public/
 │   ├── icons/                      # PWA 아이콘 (192x192, 512x512, apple-touch-icon)

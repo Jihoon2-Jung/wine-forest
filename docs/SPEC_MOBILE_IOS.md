@@ -457,8 +457,8 @@ class MainActivity : BridgeActivity() {
 
 ## 7. iOS 빌드 환경 준비 · Google Cloud 설정 · 무료 실기기 설치 가이드
 
-### 7.0 채택 경로 (Intel Mac + iOS 27): GitHub Actions (`xcode-27`) + Sideloadly/SideStore
-Intel Mac에서는 Xcode 27(Apple Silicon 전용) 설치가 불가능하므로, Mac에 Xcode를 설치하지 않고 Public 저장소 무료 GitHub Actions 러너(`xcode-27`)로 미서명 `.ipa`를 빌드한 뒤 Sideloadly(권장) 또는 SideStore로 iOS 27 iPhone에 설치합니다.
+### 7.0 채택 경로 (Intel Mac + iOS 27): GitHub Actions (`macos-26-intel` 기본 / `xcode-27`·`macos-26` 선택) + Sideloadly/SideStore
+Intel Mac에서는 Xcode 27(Apple Silicon 전용) 설치가 불가능하고 디스크를 절약할 수 있도록, Mac에 Xcode를 설치하지 않고 Public 저장소 무료 GitHub Actions 러너(기본 **`macos-26-intel`** — Xcode 26.6 · 별도 Intel 풀, 필요 시 `xcode-27` 또는 `macos-26` 선택)로 미서명 `.ipa`를 빌드한 뒤 Sideloadly(권장) 또는 SideStore로 iOS 27 iPhone에 설치합니다.
 
 1. **Google Cloud Console 설정 (아래 7.2 절차 수행):**
    * 기존 웹앱과 동일한 프로젝트에 iOS OAuth 클라이언트(`com.jihoon.wineforest`) 생성 + OAuth 동의 화면 `프로덕션(Production)` 게시.
@@ -466,7 +466,7 @@ Intel Mac에서는 Xcode 27(Apple Silicon 전용) 설치가 불가능하므로, 
    * 저장소 **Settings → Secrets and variables → Actions → New repository secret**
    * `GOOGLE_IOS_CLIENT_ID`: 발급받은 `xxxx.apps.googleusercontent.com` 값 등록 (`GOOGLE_IOS_REVERSED_CLIENT_ID`는 워크플로가 자동 역순 변환하므로 생략 가능).
 3. **`.ipa` 빌드 실행:**
-   * GitHub **Actions → `Build iOS Unsigned IPA (Xcode 27)` → `Run workflow`** 클릭 → 완료 후 아티팩트 `Wine-Forest-iOS-unsigned-ipa` (1일 보관) 다운로드 및 압축 해제.
+   * GitHub **Actions → `Build iOS Unsigned IPA` → `Run workflow`** 클릭(기본 러너 `macos-26-intel`, 필요 시 `xcode-27`/`macos-26` 전환 가능) → 완료 후 아티팩트 `Wine-Forest-iOS-unsigned-ipa` (1일 보관) 다운로드 및 압축 해제.
 4. **Sideloadly로 iPhone 설치 (무료 Apple ID):**
    * Mac 또는 Windows PC에 [Sideloadly](https://sideloadly.io/) 설치 → iPhone USB 연결 → `.ipa` 드래그 → Apple ID 입력 → **Advanced Options**에서 `Use automatic bundle ID`가 꺼져 있는지(원래 `com.jihoon.wineforest` 유지) 확인 후 `Start`.
    * *(만약 무료 Apple ID에서 Bundle ID가 충돌하거나 SideStore로 인해 `com.jihoon.wineforest.<TEAM_ID>`로 바뀐 경우, Google Cloud iOS OAuth 클라이언트의 번들 ID를 실제 설치된 Bundle ID와 동일하게 맞춰 주어야 Google 로그인이 동작합니다.)*
@@ -553,4 +553,4 @@ Intel Mac에서는 Xcode 27(Apple Silicon 전용) 설치가 불가능하므로, 
    * `SceneDelegate.swift`: `willConnectTo` 콜드스타트 URL 전달 및 `openURLContexts` 다중 URL 순회 처리.
    * `ConfirmDialog.tsx`: 전 화면 `window.confirm`을 React `<ConfirmDialog>`로 전면 교체(iOS `WKWebView` `presentedViewController` 충돌 크래시 방지).
    * `Info.plist` / `photoPicker.ts`: `CFBundleDevelopmentRegion: ko` + `CFBundleLocalizations`(`ko`, `en`) 및 카메라 시트 한글 `promptLabel*` 적용.
-   * `vite.config.ts` / `.github/workflows/ios-ipa.yml`: Capacitor 빌드 Web GIS `<script>` 자동 제거, `bundle_id` 정규식 및 `REVERSED_ID` 일치 CI 검증 추가, Node 24 공식 액션 업그레이드(`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`).
+   * `vite.config.ts` / `.github/workflows/ios-ipa.yml`: Capacitor 빌드 Web GIS `<script>` 자동 제거, `bundle_id` 정규식 및 `REVERSED_ID` 일치 CI 검증 추가, Node 24 공식 액션 업그레이드(`actions/checkout@v7`, `actions/setup-node@v7`, `actions/upload-artifact@v7`, `actions/cache@v6`), `workflow_dispatch` `runner` 선택 드롭다운(기본 `macos-26-intel` [Xcode 26.6 · 별도 Intel 풀] / `xcode-27` · `macos-26` 전환), `timeout-minutes: 40`, 러너별 SPM 캐시(`ios/SourcePackages`, `~/Library/Caches/org.swift.swiftpm`), 중복 `tsc --noEmit` 제거(`npx vite build --mode capacitor`).

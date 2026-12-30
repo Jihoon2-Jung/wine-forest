@@ -1,8 +1,17 @@
-name: Build iOS Unsigned IPA (Xcode 27)
+name: Build iOS Unsigned IPA
 
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'GitHub Actions macOS 러너 (기본: macos-26-intel [Xcode 26.6 · Intel 풀] / 필요 시 xcode-27 · macos-26 선택)'
+        required: false
+        default: 'macos-26-intel'
+        type: choice
+        options:
+          - macos-26-intel
+          - xcode-27
+          - macos-26
       bundle_id:
         description: 'iOS Bundle ID (기본값: com.jihoon.wineforest — Google Cloud iOS OAuth 번들 ID와 일치해야 함)'
         required: false
@@ -23,9 +32,9 @@ concurrency:
 
 jobs:
   build-ios-ipa:
-    name: Build Unsigned iOS IPA (xcode-27)
-    runs-on: xcode-27
-    timeout-minutes: 30
+    name: Build Unsigned iOS IPA (${{ inputs.runner || 'macos-26-intel' }})
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -52,8 +61,19 @@ jobs:
 
       - name: Build Capacitor web bundle & sync iOS
         run: |
-          npm run build:mobile
+          # npm run typecheck 단계에서 tsc --noEmit을 이미 수행했으므로 중복 타입체크 생략
+          npx vite build --mode capacitor
           npx cap sync ios
+
+      - name: Cache Swift Package Manager dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ios/SourcePackages
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-${{ inputs.runner || 'macos-26-intel' }}-spm-${{ hashFiles('ios/App/CapApp-SPM/Package.swift', 'ios/App/App.xcodeproj/project.pbxproj', 'package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ inputs.runner || 'macos-26-intel' }}-spm-
 
       - name: Configure iOS OAuth Local.xcconfig & Bundle ID
         env:
