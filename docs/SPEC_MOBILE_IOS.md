@@ -1,7 +1,8 @@
 # JH Wine Forest — 모바일(iOS 중심 + 공통/Android 선행) 개발 작업지시서 (`SPEC_MOBILE_IOS.md`)
 
 > **문서 안내:** 본 문서는 [MOBILE_IMPLEMENTATION_PLAN.md](./MOBILE_IMPLEMENTATION_PLAN.md)의 세부 실행 명세서입니다.
-> - **상태:** **M1~M6 완료 + iOS·Android 전수 감사 안정화 패치 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp` iOS 타임아웃 보정 · 기존 와인 AI 라벨 교체) · iOS/Android WebView 뷰포트 줌 잠금 · `PhotoLightbox` 핀치/드래그/더블탭 줌 & Ghost-Click 차단 · `BottomSheet` 3중 배경 스크롤 차단 · iOS 오프라인 `NETWORK_ERROR` 세션 보존 · 동기화 무결성 보강 · 앱 표시명 `Wine Forest` 통일 · 입고 기본 보관 위치(`거실`) 및 설정 아코디언 · iOS 날짜 입력 보정 · 보관 장소 추가/정원 스텝퍼 · 포도 품종(`grapes`) 검색/필터/AI 추천 · 보유 와인 Google 시트 자동/수동 동기화 · 긴 와인명 전체 표시 및 1탭 복사 · `Wine Forest` 홈 복귀 · 12종 전 플랫폼 UX 일괄 개선 · 이력 가격순 정렬(`price_desc`/`price_asc`) 완료 (2026-12-28 · `14개 스위트 / 141개 테스트` 통과)**
+> - **현재 앱 버전:** `v2.0.0` *(Android `versionCode 3` / iOS `CURRENT_PROJECT_VERSION 3` · 단일 원본: `package.json`)*
+> - **상태:** **M1~M6 완료 + iOS·Android 전수 감사 안정화 패치 · 모바일 목록 UI 리디자인 · 무서버 BYOK AI 추천(Gemini 3.8 Flash + Serper.dev · 네이티브 `CapacitorHttp` iOS 타임아웃 보정 · 기존 와인 AI 라벨 교체) · iOS/Android WebView 뷰포트 줌 잠금 · `PhotoLightbox` 핀치/드래그/더블탭 줌 & Ghost-Click 차단 · `BottomSheet` 3중 배경 스크롤 차단 · iOS 오프라인 `NETWORK_ERROR` 세션 보존 · 동기화 무결성 보강 · 앱 표시명 `Wine Forest` 통일 · 입고 기본 보관 위치(`거실`) 및 설정 아코디언 · iOS 날짜 입력 보정 · 보관 장소 추가/정원 스텝퍼 · 포도 품종(`grapes`) 검색/필터/AI 추천 · 보유 와인 Google 시트 자동/수동 동기화 · 긴 와인명 전체 표시 및 1탭 복사 · `Wine Forest` 홈 복귀 · 12종 전 플랫폼 UX 일괄 개선 · 이력 가격순 정렬(`price_desc`/`price_asc`) · 설정 3그룹 인셋 리스트/소믈리에 UX 개편 · 앱 버전 SSOT(`v2.0.0`) 통합 완료 (2027-01-02 · `15개 스위트 / 148개 테스트` 통과)**
 > Mac 환경에서 **공통 코드(`src/`) 리팩토링, iOS 네이티브(`ios/`) 구현, Android 선행 스캐폴딩(`android/`) 작성**까지 누락 없이 구현·검증할 수 있도록 상세 지침을 제공합니다.
 > Windows PC에서의 Android Keystore 생성 및 빌드는 [GUIDE_WIN_ANDROID.md](./GUIDE_WIN_ANDROID.md)로 이어집니다.
 
@@ -399,7 +400,7 @@ Capacitor 8에서 앱 내부에 직접 둔 Swift 플러그인은 외부 npm 패�
 Windows PC(JDK 21 + Android API 36)에서 `feat/android-v1` 브랜치로 구현·실기기 검증을 완료했습니다.
 
 ### 6.1 플랫폼 생성 및 Gradle/Manifest 구성
-1. `npx cap add android` 실행 (`compileSdkVersion = 36`, `targetSdkVersion = 36`, `minSdkVersion = 24`, `versionCode 2`, `versionName "1.0.1"`).
+1. `npx cap add android` 실행 (`compileSdkVersion = 36`, `targetSdkVersion = 36`, `minSdkVersion = 24`; 초기 검증 `versionCode 2 / 1.0.1` → 현 `package.json` SSOT 기준 **`versionCode 3 / versionName "2.0.0"`**, `npm run version:sync`로 관리).
 2. **`android/app/build.gradle` 수정:**
    * `plugins`에 `apply plugin: 'kotlin-android'` 적용 (`android/build.gradle` `kotlin_version = '2.2.20'`, `compileOptions`/`kotlinOptions` Java 21 정렬).
    * `dependencies`에 Google Play Services Auth 추가:

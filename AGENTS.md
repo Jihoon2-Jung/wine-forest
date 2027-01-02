@@ -16,9 +16,10 @@
 ### 갱신 체크리스트 (작업 완료 전 필수 확인)
 
 1. **현재 상태 & 테스트 수 동기화:** 마일스톤 진행 상태, 완료된 수정 이력, `npm run test` 스위트/테스트 건수가 `SPEC_2_DATA_EXEC.md`, `IMPLEMENTATION_PLAN.md`, `SPEC_MOBILE_IOS.md`, `MOBILE_IMPLEMENTATION_PLAN.md`, `GUIDE_WIN_ANDROID.md` 전체에서 실제 검증 결과와 일치하는지 확인한다.
-2. **작업지시서 명세 일치:** 권한 키(`Info.plist` / `AndroidManifest.xml`), `capacitor.config.ts` 플러그인 옵션(`StatusBar`/`SystemBars`), 스키마 검증 규칙, UI 동작, 디렉터리 구조가 실제 코드와 어긋나지 않게 갱신한다.
-3. **감사 백로그 갱신:** `docs/IMPLEMENTATION_PLAN.md` 또는 `docs/MOBILE_IMPLEMENTATION_PLAN.md`에 기록된 대기 버그를 해결한 경우 대기 목록에서 완료 이력으로 이동한다.
-4. **Public 저장소 보안 유지:** `docs/` 및 `AGENTS.md`에는 개인 와인 목록, 실제 OAuth Client ID, 비밀번호, 키스토어 파일/로컬 절대 경로, 개인 이메일 등 민감 정보를 절대 기재하지 않는다.
+2. **앱 버전 SSOT 동기화:** 앱 버전은 `package.json`의 `"version"`(SemVer: 패치 `+0.0.1`, 기능 추가 `+0.1.0`)을 단일 원본으로 삼는다. 버전 또는 네이티브 빌드 번호 변경 시 `npm run version:sync`(빌드 번호 상향 시 `npm run version:sync -- --bump-build`)로 Android(`versionName`/`versionCode`), iOS(`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION`), 핵심 `docs/` 6종을 함께 갱신하고 `tests/appVersion.test.tsx`로 일치성을 검증한다.
+3. **작업지시서 명세 일치:** 권한 키(`Info.plist` / `AndroidManifest.xml`), `capacitor.config.ts` 플러그인 옵션(`StatusBar`/`SystemBars`), 스키마 검증 규칙, UI 동작, 디렉터리 구조가 실제 코드와 어긋나지 않게 갱신한다.
+4. **감사 백로그 갱신:** `docs/IMPLEMENTATION_PLAN.md` 또는 `docs/MOBILE_IMPLEMENTATION_PLAN.md`에 기록된 대기 버그를 해결한 경우 대기 목록에서 완료 이력으로 이동한다.
+5. **Public 저장소 보안 유지:** `docs/` 및 `AGENTS.md`에는 개인 와인 목록, 실제 OAuth Client ID, 비밀번호, 키스토어 파일/로컬 절대 경로, 개인 이메일 등 민감 정보를 절대 기재하지 않는다.
 
 ## 2. Mac(iOS) ↔ Windows(Android) 병행 작업 시 Git 운영 규칙
 

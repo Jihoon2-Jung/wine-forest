@@ -1,7 +1,7 @@
 {
   "name": "jh-wine-forest",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "version:sync": "node scripts/sync-version.mjs",
     "cap:sync:ios": "npm run build:mobile && npx cap sync ios",
     "cap:sync:android": "npm run build:mobile && npx cap sync android",
     "cap:open:ios": "npx cap open ios",

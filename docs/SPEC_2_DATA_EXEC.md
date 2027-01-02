@@ -1,6 +1,7 @@
 # JH Wine Forest — 개발 작업지시서 2부: 데이터·동기화·마이그레이션·실행 계획 (SPEC_2_DATA_EXEC.md)
 
 > **문서 안내:** 본 문서는 `SPEC_1_UI_ARCH.md`에 이어지는 **2부(데이터 스키마, Google Drive 동기화/백업 아키텍처, 기존 엑셀 마이그레이션 스크립트, 디렉터리·CI/CD, 마일스톤 실행 계획)**입니다.
+> - **현재 앱 버전:** `v2.0.0` *(단일 원본: `package.json` · 동기화: `npm run version:sync`)*
 
 ---
 
@@ -218,9 +219,12 @@ wine-forest/
 │   ├── instagram_review_importer.py # 인스타그램 와인 후기·별점 오프라인 파서 · 외부 AI 프롬프트 생성기 · 로컬 검수 서버
 │   ├── update_drinking_windows.py  # Gemini + Google Search Grounding 기반 전체 와인 음용 적기 일괄 재산출 스크립트 (외부 ../wine_db 격리)
 │   ├── update_grapes.py            # 전체 와인 품종(grapes) 일괄 산출·정규화 스크립트 (무료 Gemini 채팅 복붙 배치 + API 자동·`--retry-confidence`/`--thinking-level` 지원, 외부 ../wine_db 격리)
+│   ├── sync-version.mjs            # package.json 버전을 Android/iOS/docs 6종에 일괄 동기화 (`npm run version:sync`)
 │   ├── mac_vision_ocr.swift        # macOS VNRecognizeTextRequest 배치 OCR CLI 헬퍼
 │   └── requirements_cutout.txt     # 보틀 누끼 도구 전용 가상환경(rembg, onnxruntime, Pillow, numpy, scipy, pillow-heif)
 ├── src/
+│   ├── config/
+│   │   └── appInfo.ts              # 빌드 타임 주입 앱 버전·커밋 해시·플랫폼 표시 포매터
 │   ├── components/
 │   │   ├── common/                 # PriceText(FxNoteText·MemoText 포함), WineColorBadge, WineThumbnail, StarRating, PhotoLightbox, BottomSheet(공용 모달 스택), ConfirmDialog, ConflictModal, SyncBadge, ToastBar
 │   │   ├── layout/                 # AppShell, TopHeader, BottomNav, DesktopSidebar, FabButton
@@ -290,6 +294,7 @@ wine-forest/
 │   ├── grapeSearch.test.tsx        # 포도 품종 사전·악센트 폴딩·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천 검증
 │   ├── sheetSync.test.tsx          # 보유 와인 Google 시트 16컬럼 CSV 생성·자동/수동 동기화 격리 검증
 │   ├── uxImprovements.test.tsx     # 12종 전 플랫폼 UX 개선(활성 필터 칩·실행 취소 토스트·연속 입고·선반 검색/직행·다병 일괄 이동·품종 차트·모바일 컴팩트·스와이프 단일 조율·PC / 단축키 등) 검증
+│   ├── appVersion.test.tsx         # package.json↔Android/iOS/docs 6종 버전 일치성 및 SettingsPage 버전 풋터·1탭 복사 검증
 │   ├── test_bottle_cutout.py       # 보틀 누끼 다병 분할·인접 억제·350x500 WebP·다국어 퍼지 매칭·approved_labels·리뷰 서버·macOS Vision 검증
 │   └── test_instagram_review_importer.py # 인스타그램 후기·별점 오프라인 이식 도구 검증
 ├── docs/
@@ -367,9 +372,9 @@ Antigravity(Gemini Neon)는 아래 **6개 마일스톤**을 순서대로 완료�
 
 ## 10. 최종 완료 기준 (Definition of Done — 검증 완료)
 
-- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지·품종 Top 10, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이·다병 일괄 이동(`moveBottles`)·실행 취소 토스트, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순·가격순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·긴 와인명 줄바꿈 및 1탭 복사·`Wine Forest` 브랜드 홈 복귀·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·Gemini 최신 모델 동적 조회/캐시·라벨 Vision OCR 자동 입고·`IN_STOCK` AI 소믈리에·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단, 품종 사전·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천, 보유 와인 Google 시트 자동/수동 동기화, 12종 전 플랫폼 UX 개선 `tests/uxImprovements.test.tsx`) 100% 통과 (**14 suites / 146 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
+- [x] `npm run test` 모든 단위 테스트(스키마·최소 빈 셀러 기본 장소, 230218 통계·3단계 산지·품종 Top 10, 충돌 감지·미동기화 덮어쓰기 차단·삭제 DB 백업 복원·주 1회 백업, 프라이버시 마스킹, 스토어 도메인 변이·다병 일괄 이동(`moveBottles`)·실행 취소 토스트, Phase 2·빈티지별 라벨 선택·`InventoryPage`/`HistoryPage` 세분화 평점 필터 및 평점순·가격순 정렬·모바일 UI 리디자인·입고 기본 보관 위치 및 설정 아코디언·보관 장소 추가/정원 스텝퍼·iOS 날짜 입력 보정·긴 와인명 줄바꿈 및 1탭 복사·`Wine Forest` 브랜드 홈 복귀·안정화 회귀, 웹/네이티브 인증 어댑터·iOS 오프라인 세션 보존, 전수 감사 및 연속 편집 자가충돌/계정전환/충돌모달/Android 공통 회귀·모달 배경 스크롤 잠금, 무서버 공유 링크·비로그인 시작 버튼 제거, BYOK AI 와인 추천·Gemini 최신 모델 동적 조회/캐시·라벨 Vision OCR 자동 입고·`IN_STOCK` AI 소믈리에·기존 와인 AI 라벨 교체·네이티브 `CapacitorHttp` iOS 타임아웃·설정 UX, `PhotoLightbox` 핀치/드래그/더블탭 줌·Ghost-Click 차단, 품종 사전·한/영/약어 검색·블렌딩 주품종 기본 표시·AI 품종 추천, 보유 와인 Google 시트 자동/수동 동기화, 12종 전 플랫폼 UX 개선 `tests/uxImprovements.test.tsx`, 앱 버전 SSOT 및 풋터 `tests/appVersion.test.tsx`) 100% 통과 (**15 suites / 148 tests**) + `tests/test_bottle_cutout.py` (**20 tests**) & `tests/test_instagram_review_importer.py` (**8 tests**) Python 단위·통합 테스트 100% 통과
 - [x] `useWineStore` 포그라운드 복귀 조용한 자동 동기화(`syncOnForegroundResume` 30초 쓰로틀 + `syncNow({ silent: true })`, 미동기화·충돌 시 Pull 차단) 및 도메인 변이(`addBottles`/`consumeOrGiftBottle`/`updateTastingRecord`) `CommitResult` 반환 검증 완료
-- [x] `npm run build` & `npm run build:mobile` TypeScript/Vite 에러 없이 완료, PWA 서비스워커(`dist/sw.js`) 및 Capacitor 모바일 번들 정상 생성 (`2026-12-29` 기준)
+- [x] `npm run build` & `npm run build:mobile` TypeScript/Vite 에러 없이 완료, PWA 서비스워커(`dist/sw.js`) 및 Capacitor 모바일 번들 정상 생성 (`2027-01-02` · `v2.0.0` 기준)
 - [x] 모바일(`390×844`)과 데스크톱(`1440×900`) 양쪽에서 라이트/다크 모드 모두 대비·가독성 결함 없음 (화이트 연노랑 `#F3EED4`/`#EFEAD0` 다크 텍스트 대비 포함)
 - [x] 프라이버시 토글(`👁️`) ON 시 앱 내 모든 페이지·모달·외화 메모(`<FxNoteText />`)·비고/메모 원문(`<MemoText />`)·차트(가격대 분포 오버레이 포함)에서 금액 정보 100% 마스킹 확인
 - [x] Public 저장소(`wine-forest`)에 실제 개인 와인 데이터나 OAuth Client ID 하드코딩 없음 (`.gitignore` 차단 및 일회성 엑셀 이관 스크립트 로컬 아카이브·저장소·이력 영구 제거 완료)

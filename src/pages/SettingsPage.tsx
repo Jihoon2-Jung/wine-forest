@@ -31,7 +31,9 @@ import {
   buildWineLabelGroupKey,
   resolveDefaultIntakeLocationId,
 } from '@/services/domain/wineHelpers';
+import { formatAppVersionCopyText, formatAppVersionLabel } from '@/config/appInfo';
 import { isGoogleAuthConfigured, isNativeAuth, isTokenValid } from '@/services/auth/googleAuth';
+import { copyTextToClipboard } from '@/services/native/nativeBridge';
 import { useWineStore } from '@/store/useWineStore';
 import { BottomSheet } from '@/components/common/BottomSheet';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
@@ -251,6 +253,17 @@ export function SettingsPage() {
   const aiHash = typeof window !== 'undefined' ? window.location.hash : '';
   const aiDefaultOpen = aiHash.includes('section=ai');
   const aiAdvancedDefaultOpen = aiDefaultOpen && aiHash.includes('advanced=1');
+  const appVersionLabel = formatAppVersionLabel();
+
+  const handleCopyVersion = async () => {
+    const text = formatAppVersionCopyText();
+    const ok = await copyTextToClipboard(text);
+    if (ok) {
+      showToast(`버전 정보를 복사했습니다: ${text}`, 'info');
+    } else {
+      showToast(text, 'info');
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -895,6 +908,18 @@ export function SettingsPage() {
             <span>초기화</span>
           </button>
         </section>
+
+        <footer className="pb-1 pt-2 text-center">
+          <button
+            type="button"
+            onClick={() => void handleCopyVersion()}
+            aria-label={`앱 버전 ${appVersionLabel} 복사`}
+            title="탭하여 버전 정보 복사"
+            className="rounded-lg px-2.5 py-1 text-[11px] font-medium tabular-nums text-secondary/75 transition-colors hover:text-primary active:opacity-70"
+          >
+            {appVersionLabel}
+          </button>
+        </footer>
       </div>
 
       {/* 라벨 일괄 등록 시 기존 라벨 중복 처리 3버튼 확인 모달 */}

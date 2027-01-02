@@ -1,16 +1,42 @@
 /// <reference types="vitest" />
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function resolveAppVersion(): string {
+  const pkgRaw = readFileSync(new URL('./package.json', import.meta.url), 'utf-8');
+  const pkg = JSON.parse(pkgRaw) as { version?: string };
+  return pkg.version?.trim() || '0.0.0';
+}
+
+function resolveGitShortHash(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString('utf-8')
+      .trim();
+  } catch {
+    return '';
+  }
+}
 
 export default defineConfig(({ mode }) => {
   const envBuildTarget = (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env?.BUILD_TARGET;
   const isCapacitorBuild = mode === 'capacitor' || envBuildTarget === 'capacitor';
+  const appVersion = resolveAppVersion();
+  const appCommit = resolveGitShortHash();
 
   return {
     base: isCapacitorBuild ? './' : '/wine-forest/',
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_COMMIT__: JSON.stringify(appCommit),
+    },
     resolve: {
       alias: {
         '@': new URL('./src', import.meta.url).pathname,

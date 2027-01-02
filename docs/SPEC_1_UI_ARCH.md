@@ -1,6 +1,7 @@
 # JH Wine Forest — 개발 작업지시서 1부: 아키텍처 & UI/UX (SPEC_1_UI_ARCH.md)
 
 > **문서 안내:** 본 프로젝트의 마스터 작업지시서는 두 파일로 구성됩니다.
+> - **현재 앱 버전:** `v2.0.0` *(단일 원본: `package.json` · 동기화: `npm run version:sync`)*
 > - **1부 (`SPEC_1_UI_ARCH.md`):** 프로젝트 확정 사항, 기술 스택, 보안 규칙, 유명 와인 앱 UI/UX 벤치마크, 디자인 시스템, 화면별 기능 명세
 > - **2부 (`SPEC_2_DATA_EXEC.md`):** `wine_db.json` 스키마, 오프라인/동기화/충돌방지/주 1회 자동백업, 초기 데이터 이관 정책, 디렉터리·CI/CD, 마일스톤 실행 계획 및 완료 기준
 >
@@ -235,6 +236,7 @@
   * **데이터 가져오기 · 내보내기 (기본 접힘):** `[⬇️ 데이터 내보내기]`(모바일 네이티브 공유 시트 지원), `[⬆️ 데이터 가져오기]`, **`[🖼️ 라벨 사진 일괄 등록]`** *(Phase 2-3B — 기존 라벨 중복 시 3버튼 `<BottomSheet>` 모달로 미등록만 적용 / 모두 덮어쓰기 / 취소 선택; Android WebView `.json` 회색 비활성화 우회를 위해 `accept=".json,application/json,text/plain,*/*"` 적용 후 JS/Zod 엄격 검증)*.
   * **지출 집계 시작일 (기본 접힘 · `이 기기 데이터 초기화` 바로 위):** 배지로 현재 기준일(`trackingSinceDate`, 기본 `2023-02-18`)을 표시하고 클릭 시 날짜 입력칸·`[저장]` 버튼·`기존 와인도 새 시작일 기준으로 다시 계산` 옵션을 노출.
   * **이 기기 데이터 초기화 (항상 펼침):** `[초기화]` 버튼으로 Google Drive 데이터는 보존한 채 현재 기기의 로컬 캐시·사진 캐시·메모리 ObjectURL·계정 연결·소믈리에 키를 함께 초기화.
+  * **앱 버전 풋터 (`SettingsPage` 최하단 `<footer>`):** `package.json` 단일 원본(`vX.Y.Z`)을 빌드 시 주입(`vite.config.ts` `define`)해 **`Wine Forest v2.0.0`** 형태로 표시하고, 1탭 시 **`Wine Forest v2.0.0 (커밋해시 · Web/iOS/Android)`**를 클립보드에 복사.
   * **공개 개인정보처리방침 & Safe-Area:** Google OAuth 프로덕션 브랜딩용 정적 페이지 `public/privacy.html`(`/wine-forest/privacy.html`, 한국어 본문 + 영문 요약 + Google API Limited Use 조항) 제공; `src/index.css`의 `.pt-safe`/`.pb-safe`는 `env(safe-area-inset-*, var(--safe-area-inset-*, 0px))` 폴백으로 iOS/Android 15~17(API 35+) Edge-to-Edge를 공용 지원.
 
 ### 3.9 무서버 읽기 전용 와인 리스트 공유 (`ShareListModal` & `SharedListPage`)
